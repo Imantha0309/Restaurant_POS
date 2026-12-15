@@ -96,6 +96,8 @@ async function main() {
   })
 
   await test('5. Authentication: owner setup, login and session', () => {
+    expectCode(() => auth.login('x'.repeat(65), 'StrongOwnerPass123!'), 'VALIDATION_ERROR')
+    expectCode(() => auth.login('owner_test', 'p'.repeat(129)), 'VALIDATION_ERROR')
     owner = auth.setupOwner({
       username: 'owner_test',
       fullName: 'Test Owner',
@@ -144,6 +146,15 @@ async function main() {
       [cashier.id],
     )
     assert.notEqual(cashierRow.password_salt, row.password_salt, 'each user gets a unique salt')
+    expectCode(() => auth.createUser({
+      username: 'x'.repeat(65), fullName: 'Long User', password: 'StrongPass123!', roleKeys: ['cashier'],
+    }, owner), 'VALIDATION_ERROR')
+    expectCode(() => auth.createUser({
+      username: 'longpassuser', fullName: 'Long Pass', password: 'p'.repeat(129), roleKeys: ['cashier'],
+    }, owner), 'VALIDATION_ERROR')
+    expectCode(() => auth.createUser({
+      username: 'longnameuser', fullName: 'N'.repeat(121), password: 'StrongPass123!', roleKeys: ['cashier'],
+    }, owner), 'VALIDATION_ERROR')
     cashierIdentity = auth.validateSession(auth.login('cashier_test', 'StrongOwnerPass123!').token)
   })
 
@@ -166,6 +177,27 @@ async function main() {
       username: 'bad_user', fullName: 'Bad User', password: 'StrongPass123!', roleKeys: ['cashier'],
     }, cashierIdentity), 'FORBIDDEN')
     expectCode(() => rbac.assignRoleToUser(cashierIdentity.userId, 'owner', cashierIdentity), 'FORBIDDEN')
+    expectCode(() => auth.setUserActive('1', true, owner), 'VALIDATION_ERROR')
+    expectCode(() => rbac.assignRoleToUser(Number.NaN, 'cashier', owner), 'VALIDATION_ERROR')
+    expectCode(() => rbac.assignRoleToUser(999999, 'cashier', owner), 'NOT_FOUND')
+    assert.equal(
+      sqliteAdapter.queryOne("SELECT COUNT(*) AS count FROM audit_logs WHERE record_ref = 'user:NaN'").count,
+      0,
+      'invalid ids must not be audited',
+    )
+  })
+
+  await test('8b. Repeated failed logins are rate limited', () => {
+    auth.createUser({
+      username: 'rate_limit_test',
+      fullName: 'Rate Limit Test',
+      password: 'CorrectPass123!',
+      roleKeys: ['cashier'],
+    }, owner)
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expectCode(() => auth.login('rate_limit_test', 'WrongPass123!'), 'UNAUTHORIZED')
+    }
+    expectCode(() => auth.login('rate_limit_test', 'CorrectPass123!'), 'RATE_LIMITED')
   })
 
   await test('9. Feature flags enable, disable and check dependencies', () => {
@@ -221,6 +253,8 @@ async function main() {
     assert.ok(fs.existsSync(backupInfo.filePath))
     assert.ok(backupInfo.sizeBytes > 0)
     assert.ok(backup.listBackups().some((item) => item.filePath === backupInfo.filePath))
+    const secondBackup = await backup.createBackup(backupDir, owner)
+    assert.notEqual(secondBackup.filePath, backupInfo.filePath, 'same-second backups must not overwrite')
 
     const outsideFile = path.join(root, 'outside.db')
     fs.copyFileSync(backupInfo.filePath, outsideFile)
@@ -238,6 +272,14 @@ async function main() {
     assert.equal(restoredSettings['restaurant.name'], 'Test Restaurant')
     assert.equal(restoredSettings['billing.taxRate'], 12.5)
     assert.equal(sqliteAdapter.queryOne('SELECT 1 AS ok').ok, 1)
+  })
+
+  await test('13b. Damaged backups are rejected without touching the live database', () => {
+    const damaged = path.join(backupDir, 'damaged.db')
+    fs.writeFileSync(damaged, 'not a sqlite database at all')
+    expectCode(() => backup.restoreBackup(damaged, backupDir, owner), 'INVALID_BACKUP')
+    assert.equal(sqliteAdapter.queryOne('SELECT 1 AS ok').ok, 1)
+    assert.equal(settings.getSettings()['billing.taxRate'], 12.5)
   })
 
   await test('14. Every synced record carries a unique global uid', () => {

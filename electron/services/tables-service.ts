@@ -180,9 +180,39 @@ export function getTablesSnapshot(token: unknown): TablesSnapshot {
   return readSnapshot()
 }
 
-/** Read-only starter data for demo sessions. It still comes from SQLite. */
+/**
+ * Read-only starter data for signed-out preview sessions. It comes from SQLite
+ * so the floor plan is live, but customer details are removed: the preview IPC
+ * method has no token and must not expose names, phones, notes or labels.
+ */
 export function getTablesPreview(): TablesSnapshot {
-  return readSnapshot()
+  const snapshot = readSnapshot()
+  return {
+    ...snapshot,
+    tables: snapshot.tables.map((table) => ({ ...table, notes: null })),
+    customers: snapshot.customers.map((customer) => ({
+      ...customer,
+      name: 'Guest',
+      phone: null,
+      email: null,
+      notes: null,
+    })),
+    reservations: snapshot.reservations.map((reservation) => ({
+      ...reservation,
+      customerName: 'Guest',
+      customerPhone: null,
+      notes: null,
+      specialRequests: null,
+    })),
+    orders: snapshot.orders.map((order) => ({
+      ...order,
+      customerName: null,
+      note: null,
+      cashierName: null,
+    })),
+    activities: snapshot.activities.map((activity) => ({ ...activity, detail: null })),
+    splits: snapshot.splits.map((split) => ({ ...split, customerLabel: 'Guest' })),
+  }
 }
 
 export function createTable(token: unknown, value: unknown): DiningTableRecord {

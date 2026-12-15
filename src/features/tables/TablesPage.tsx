@@ -99,11 +99,9 @@ export function TablesPage({
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const toastId = useRef(0)
 
-  // Demo/sample-data mode: browser preview (no Electron bridge) or no authenticated session.
-  // This keeps the sample-data table page fully interactive in `npm run dev` while real
-  // Electron sessions still enforce RBAC.
-  const isBrowserDemo = typeof window !== 'undefined' && !window.electronAPI
-  const isDemoMode = isBrowserDemo || token === null || identity === null
+  // Browser-only demo mode keeps the sample-data page interactive in `npm run dev`.
+  // In Electron, a missing session is preview mode: read-only, with a sign-in prompt.
+  const isDemoMode = typeof window !== 'undefined' && !window.electronAPI
   const permissions = identity?.permissions ?? EMPTY_PERMISSIONS
   const canManage = isDemoMode || permissions.includes('tables.manage')
   const canOperate = isDemoMode || canManage || permissions.includes('tables.operate')

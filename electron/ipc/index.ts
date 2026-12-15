@@ -142,7 +142,7 @@ export function registerIpcHandlers(): void {
   ) =>
     handleIpc(() => {
       const actor = requirePermission(token, 'roles.manage')
-      if (typeof userId !== 'number' || typeof roleKey !== 'string') {
+      if (typeof userId !== 'number' || !Number.isInteger(userId) || typeof roleKey !== 'string') {
         throw new Error('Invalid role assignment request.')
       }
       assignRoleToUser(userId, roleKey, actor)

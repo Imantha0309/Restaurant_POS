@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
@@ -38,8 +39,9 @@ function validateBackup(filePath: string): { migrations: number } {
   if (!fs.existsSync(filePath)) {
     throw new AppError('NOT_FOUND', 'Backup file was not found.')
   }
-  const check = new Database(filePath, { readonly: true })
+  let check: InstanceType<typeof Database> | undefined
   try {
+    check = new Database(filePath, { readonly: true })
     const integrity = check.pragma('integrity_check', { simple: true })
     if (integrity !== 'ok') {
       throw new AppError('INVALID_BACKUP', 'Backup failed its integrity check.')
@@ -48,8 +50,11 @@ function validateBackup(filePath: string): { migrations: number } {
       .prepare('SELECT COUNT(*) AS count FROM schema_migrations')
       .get() as { count: number }
     return { migrations: migrationRow.count }
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError('INVALID_BACKUP', 'Backup failed its integrity check.')
   } finally {
-    check.close()
+    check?.close()
   }
 }
 
@@ -60,7 +65,8 @@ export async function createBackup(
   requireContextPermission(actor, 'backup.create')
   fs.mkdirSync(backupDir, { recursive: true })
 
-  const filePath = path.join(backupDir, `restaurant_pos_${timestamp()}.db`)
+  const suffix = crypto.randomBytes(4).toString('hex')
+  const filePath = path.join(backupDir, `restaurant_pos_${timestamp()}_${suffix}.db`)
   await getDatabase().backup(filePath)
 
   const validation = validateBackup(filePath)
@@ -115,6 +121,9 @@ export function restoreBackup(
 
   closeDatabase()
   fs.copyFileSync(databasePath, originalCopy)
+  // Keep the pre-restore copy until a database handle is open again. If reopen
+  // itself fails, the copy must survive so the data can still be recovered.
+  let databaseReopened = false
   try {
     fs.copyFileSync(resolvedFile, databasePath)
     for (const suffix of ['-wal', '-shm']) {
@@ -127,12 +136,16 @@ export function restoreBackup(
     runMigrations(db)
     runSeeds(db)
     validateBackup(databasePath)
+    databaseReopened = true
   } catch (error) {
     fs.copyFileSync(originalCopy, databasePath)
     openDatabase(databasePath)
+    databaseReopened = true
     throw error
   } finally {
-    fs.rmSync(originalCopy, { force: true })
+    if (databaseReopened) {
+      fs.rmSync(originalCopy, { force: true })
+    }
   }
 
   const restoredAt = new Date().toISOString()

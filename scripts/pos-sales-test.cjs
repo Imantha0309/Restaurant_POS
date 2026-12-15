@@ -61,6 +61,11 @@ async function main() {
   })
   const actor = auth.validateSession(auth.login('pos_owner', 'PosOwnerPass123!').token)
   assert.equal(owner.username, 'pos_owner')
+  // These cases exercise money, numbering and audit rules, not the default bill.
+  settings.updateSettings(
+    { 'billing.taxEnabled': false, 'billing.serviceChargeEnabled': false },
+    actor,
+  )
 
   await test('1. Money is stored as whole cents and returned as rupees', () => {
     const created = pos.createPosSale(sale(), actor)

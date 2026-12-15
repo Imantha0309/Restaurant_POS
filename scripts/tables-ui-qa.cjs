@@ -91,6 +91,16 @@ async function run() {
     })()`)
   }
 
+  async function clickTab(label) {
+    return evaluate(`(() => {
+      const tab = [...document.querySelectorAll('[role="tab"]')]
+        .find((element) => element.textContent.trim() === ${quote(label)});
+      if (!tab) throw new Error('Missing tab: ' + ${quote(label)});
+      tab.click();
+      return true;
+    })()`)
+  }
+
   async function count(selector) {
     return evaluate(`document.querySelectorAll(${quote(selector)}).length`)
   }
@@ -142,13 +152,13 @@ async function run() {
     await click('[aria-label="Floor view"]')
     await sleep(200)
 
-    await click('.tables-details-tabs button:nth-child(2)')
+    await clickTab('Details')
     await sleep(150)
     record('Details tab renders table metadata', (await count('.tables-detail-grid')) > 0)
-    await click('.tables-details-tabs button:nth-child(3)')
+    await clickTab('History')
     await sleep(150)
     record('History tab renders activity or empty state', (await count('.tables-details-body > *')) > 0)
-    await click('.tables-details-tabs button:nth-child(1)')
+    await clickTab('Current Order')
 
     const zoomBefore = await evaluate(`document.querySelector('.tables-zoom span').textContent`)
     await click('[aria-label="Zoom in"]')
