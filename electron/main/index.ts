@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, Menu, MenuItem } from 'electron'
 import path from 'node:path'
 
 import { closeDatabase, openDatabase, runMigrations, runSeeds } from '../database/index'
@@ -18,6 +18,19 @@ function initializeDatabase(): void {
   const db = openDatabase(dbPath)
   runMigrations(db)
   runSeeds(db, { includeDemo: !app.isPackaged })
+}
+
+/** Windows has no app-name menu by default; add one so the real name is visible. */
+function setApplicationMenu(): void {
+  if (process.platform === 'darwin') return
+  const menu = app.applicationMenu ?? new Menu()
+  if (!menu.items.some((item) => item.label === APP_NAME)) {
+    menu.insert(0, new MenuItem({
+      label: APP_NAME,
+      submenu: [{ role: 'quit' }],
+    }))
+  }
+  app.applicationMenu = menu
 }
 
 function createWindow(): void {
@@ -54,6 +67,7 @@ app.whenReady().then(() => {
   // macOS ignores the window icon; the dock has its own.
   app.dock?.setIcon(APP_ICON)
   registerIpcHandlers()
+  setApplicationMenu()
   createWindow()
 
   app.on('activate', () => {
