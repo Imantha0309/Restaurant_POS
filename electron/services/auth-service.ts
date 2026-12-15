@@ -15,6 +15,18 @@ import {
 
 const SESSION_DURATION_HOURS = 8
 const KEY_LENGTH = 64
+const MAX_USERNAME_LENGTH = 64
+const MAX_PASSWORD_LENGTH = 128
+const MAX_FULL_NAME_LENGTH = 120
+const LOGIN_FAILURE_LIMIT = 5
+const LOGIN_LOCKOUT_MS = 30_000
+
+interface LoginFailureState {
+  count: number
+  lockedUntil: number
+}
+
+const loginFailures = new Map<string, LoginFailureState>()
 
 interface UserRow {
   id: number
@@ -55,14 +67,35 @@ function validateCredentials(username: unknown, password: unknown): { username: 
     typeof username !== 'string' ||
     typeof password !== 'string' ||
     username.trim().length < 3 ||
-    password.length < 8
+    username.trim().length > MAX_USERNAME_LENGTH ||
+    password.length < 8 ||
+    password.length > MAX_PASSWORD_LENGTH
   ) {
     throw new AppError(
       'VALIDATION_ERROR',
-      'Username must be at least 3 characters and password at least 8 characters.',
+      `Username must be 3-${MAX_USERNAME_LENGTH} characters and password 8-${MAX_PASSWORD_LENGTH} characters.`,
     )
   }
   return { username: username.trim(), password }
+}
+
+function assertLoginAllowed(username: string): void {
+  const state = loginFailures.get(username)
+  if (!state || state.lockedUntil === 0) return
+  if (state.lockedUntil > Date.now()) {
+    throw new AppError('RATE_LIMITED', 'Too many failed sign-in attempts. Please try again shortly.')
+  }
+  loginFailures.delete(username)
+}
+
+function registerFailedLogin(username: string): void {
+  const state = loginFailures.get(username) ?? { count: 0, lockedUntil: 0 }
+  state.count += 1
+  if (state.count >= LOGIN_FAILURE_LIMIT) {
+    state.count = 0
+    state.lockedUntil = Date.now() + LOGIN_LOCKOUT_MS
+  }
+  loginFailures.set(username, state)
 }
 
 export function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
@@ -93,8 +126,12 @@ export function setupOwner(input: {
   password: unknown
 }): AuthIdentity {
   const { username, password } = validateCredentials(input.username, input.password)
-  if (typeof input.fullName !== 'string' || input.fullName.trim().length === 0) {
-    throw new AppError('VALIDATION_ERROR', 'Full name is required.')
+  if (
+    typeof input.fullName !== 'string' ||
+    input.fullName.trim().length === 0 ||
+    input.fullName.trim().length > MAX_FULL_NAME_LENGTH
+  ) {
+    throw new AppError('VALIDATION_ERROR', 'Full name is required and must be at most 120 characters.')
   }
   const fullName = input.fullName.trim()
 
@@ -141,12 +178,14 @@ export function login(username: unknown, password: unknown): {
   identity: AuthIdentity
 } {
   const credentials = validateCredentials(username, password)
+  assertLoginAllowed(credentials.username)
   const user = sqliteAdapter.queryOne<UserRow>(
     'SELECT * FROM users WHERE username = ? AND is_active = 1',
     [credentials.username],
   )
 
   if (!user || !verifyPassword(credentials.password, user.password_salt, user.password_hash)) {
+    registerFailedLogin(credentials.username)
     recordAudit({
       userId: user?.id ?? null,
       action: 'login.failed',
@@ -164,6 +203,7 @@ export function login(username: unknown, password: unknown): {
      VALUES (?, ?, ?)`,
     [user.id, hashToken(token), expiresAt],
   )
+  loginFailures.delete(credentials.username)
   recordAudit({
     userId: user.id,
     action: 'login.success',
@@ -191,6 +231,10 @@ export function validateSession(token: unknown): AuthIdentity {
   if (!user) {
     throw new AppError('UNAUTHORIZED', 'This user is no longer active.')
   }
+  sqliteAdapter.execute(
+    `DELETE FROM user_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL`,
+    [new Date().toISOString()],
+  )
   return identityFor(user)
 }
 
@@ -242,8 +286,12 @@ export function createUser(
 ): PublicUser {
   requireContextPermission(actor, 'users.manage')
   const { username, password } = validateCredentials(input.username, input.password)
-  if (typeof input.fullName !== 'string' || input.fullName.trim().length === 0) {
-    throw new AppError('VALIDATION_ERROR', 'Full name is required.')
+  if (
+    typeof input.fullName !== 'string' ||
+    input.fullName.trim().length === 0 ||
+    input.fullName.trim().length > MAX_FULL_NAME_LENGTH
+  ) {
+    throw new AppError('VALIDATION_ERROR', 'Full name is required and must be at most 120 characters.')
   }
   const fullName = input.fullName.trim()
 
@@ -311,6 +359,9 @@ export function setUserActive(
   actor: AuthIdentity,
 ): PublicUser {
   requireContextPermission(actor, 'users.manage')
+  if (!Number.isInteger(userId)) {
+    throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
+  }
   const before = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [userId])
   if (!before) {
     throw new AppError('NOT_FOUND', 'User not found.')

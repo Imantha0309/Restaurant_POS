@@ -100,10 +100,17 @@ export function requirePermission(context: PermissionContext, permission: string
 
 export function assignRoleToUser(userId: number, roleKey: string, actor: ActorContext): void {
   requirePermission(actor, 'roles.manage')
+  if (!Number.isInteger(userId)) {
+    throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
+  }
   if (!ROLE_KEYS.includes(roleKey as RoleKey)) {
     throw new AppError('VALIDATION_ERROR', 'Unknown role.')
   }
   sqliteAdapter.transaction(() => {
+    const user = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM users WHERE id = ?', [userId])
+    if (!user) {
+      throw new AppError('NOT_FOUND', 'User was not found.')
+    }
     const role = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM roles WHERE key = ?', [
       roleKey,
     ])

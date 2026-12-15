@@ -1,5 +1,4 @@
 ﻿import { recordAudit } from './audit-service'
-import { requirePermission } from './auth-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { nextOrderNo as nextDocumentOrderNo } from './numbering'
@@ -36,7 +35,7 @@ function objectInput(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function text(value: unknown, label: string, required = true): string {
+function text(value: unknown, label: string, required = true, maxLength?: number): string {
   if (typeof value !== 'string') {
     if (!required && (value === null || value === undefined)) return ''
     throw new AppError('VALIDATION_ERROR', `${label} must be text.`)
@@ -44,6 +43,9 @@ function text(value: unknown, label: string, required = true): string {
   const trimmed = value.trim()
   if (required && trimmed.length === 0) {
     throw new AppError('VALIDATION_ERROR', `${label} is required.`)
+  }
+  if (maxLength !== undefined && trimmed.length > maxLength) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be at most ${maxLength} characters.`)
   }
   return trimmed
 }
@@ -148,14 +150,14 @@ function parseCreateInput(value: unknown): CreateReservationInput {
     if (!zone) throw new AppError('VALIDATION_ERROR', 'Preferred area was not found.')
   }
   return {
-    customerName: text(input.customerName, 'Customer name'),
-    phone: text(input.phone, 'Phone', false) || null,
+    customerName: text(input.customerName, 'Customer name', true, 120),
+    phone: text(input.phone, 'Phone', false, 40) || null,
     tableId: optionalId(input.tableId, 'Table'),
     reservationAt: normalizeDateTime(input.reservationAt),
     guests,
-    notes: text(input.notes, 'Notes', false) || null,
+    notes: text(input.notes, 'Notes', false, 1000) || null,
     preferredZoneId,
-    specialRequests: text(input.specialRequests, 'Special requests', false) || null,
+    specialRequests: text(input.specialRequests, 'Special requests', false, 1000) || null,
   }
 }
 
@@ -165,7 +167,7 @@ function parseUpdateInput(value: unknown): UpdateReservationInput {
 }
 
 export function listReservations(token: unknown): TablesSnapshot {
-  requirePermission(token, 'tables.view')
+  requireTablesActor(token, 'tables.view')
   return readSnapshot()
 }
 

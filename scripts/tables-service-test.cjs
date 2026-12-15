@@ -62,11 +62,22 @@ async function main() {
     assert.ok(snapshot.summary.total === snapshot.tables.length)
   })
 
-  await test('2. Preview reads SQLite data without a session', () => {
+  await test('2. Preview reads SQLite data without a session but hides customer details', () => {
     const preview = tablesService.getTablesPreview()
     assert.equal(preview.tables.length, 30)
     assert.ok(preview.tables.some((table) => table.status === 'occupied'))
+    assert.ok(preview.tables.every((table) => table.notes === null))
     assert.ok(Array.isArray(preview.staff))
+    assert.ok(preview.reservations.every((reservation) =>
+      reservation.customerName === 'Guest' && reservation.customerPhone === null &&
+      reservation.notes === null && reservation.specialRequests === null))
+    assert.ok(preview.customers.every((customer) =>
+      customer.name === 'Guest' && customer.phone === null && customer.email === null))
+    assert.ok(preview.orders.every((order) =>
+      order.customerName === null && order.note === null))
+    assert.ok(preview.activities.every((activity) => activity.detail === null))
+    assert.ok(tablesService.getTablesSnapshot(token).reservations.some((reservation) =>
+      Boolean(reservation.customerPhone)), 'signed-in snapshot still carries real customer data')
   })
 
   await test('3. Add, edit and delete table validate business rules', () => {
@@ -149,6 +160,19 @@ async function main() {
     })
     assert.equal(reservation.status, 'upcoming')
     assert.equal(reservation.tableName, 'T-06')
+    const oversized = {
+      customerName: 'QA Guest', phone: '0770000000', tableId: null,
+      reservationAt: new Date(Date.now() + 7200000).toISOString(), guests: 2, notes: null,
+    }
+    expectCode(() => reservationsService.createReservation(token, {
+      ...oversized, customerName: 'N'.repeat(121),
+    }), 'VALIDATION_ERROR')
+    expectCode(() => reservationsService.createReservation(token, {
+      ...oversized, phone: '0'.repeat(41),
+    }), 'VALIDATION_ERROR')
+    expectCode(() => reservationsService.createReservation(token, {
+      ...oversized, notes: 'n'.repeat(1001),
+    }), 'VALIDATION_ERROR')
     let updated = tablesService.getTablesSnapshot(token).tables.find((item) => item.id === table.id)
     assert.equal(updated.status, 'reserved')
 
@@ -314,9 +338,11 @@ async function main() {
     const cashierToken = auth.login('tables_cashier', 'TablesCashier123!').token
     assert.equal(cashier.username, 'tables_cashier')
     expectCode(() => tablesService.getTablesSnapshot(cashierToken), 'FORBIDDEN')
+    expectCode(() => reservationsService.listReservations(cashierToken), 'FORBIDDEN')
 
     db.prepare("UPDATE feature_definitions SET enabled = 0 WHERE key = 'tables'").run()
     expectCode(() => tablesService.getTablesSnapshot(token), 'FEATURE_DISABLED')
+    expectCode(() => reservationsService.listReservations(token), 'FEATURE_DISABLED')
     db.prepare("UPDATE feature_definitions SET enabled = 1 WHERE key = 'tables'").run()
   })
 
