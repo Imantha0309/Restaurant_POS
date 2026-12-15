@@ -169,7 +169,10 @@ export function AppShell() {
   const customersPage = gated('customers', <CustomersPage token={token} identity={identity} onNavigate={navigate} />)
   const inventoryPage = gated('inventory', <InventoryPage token={token} identity={identity} />)
   const reportsPage = gated('reports', <ReportsPage token={token} identity={identity} />)
-  const settingsPage = gated('settings', <SettingsPage token={token} identity={identity} onSaved={applySettings} />)
+  const settingsPage = gated(
+    'settings',
+    <SettingsPage token={token} identity={identity} onSaved={applySettings} onRequestSignIn={() => setSignInOpen(true)} />,
+  )
   const deliveryOrdersPage =
     effectiveIsEnabled('delivery_platforms') && permissions.includes('delivery_platforms.view')
       ? <DeliveryOrdersPage />

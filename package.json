@@ -32,6 +32,7 @@
     "test:tables": "npm run electron:compile && node scripts/run-tables-test.cjs",
     "test:pos": "npm run electron:compile && node scripts/run-pos-sales-test.cjs",
     "test:settings": "npm run electron:compile && node scripts/run-settings-test.cjs",
+    "test:settings:ui": "npm run electron:build && electron scripts/settings-ui-qa.cjs",
     "test:time": "node scripts/time-format-test.cjs",
     "test:tables:ui": "npm run electron:build && electron scripts/tables-ui-qa.cjs",
     "lint": "oxlint",

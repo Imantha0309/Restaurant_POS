@@ -15,6 +15,7 @@ interface SettingsPageProps {
   token: string | null
   identity: AuthIdentity | null
   onSaved: (settings: Record<string, unknown>) => void
+  onRequestSignIn?: () => void
 }
 
 /** Permissions granted by the browser mock so the demo can exercise every section. */
@@ -30,7 +31,7 @@ const MOCK_PERMISSIONS = [
   'audit.view',
 ]
 
-export function SettingsPage({ token, identity, onSaved }: SettingsPageProps) {
+export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: SettingsPageProps) {
   const mock = usingBrowserMock()
   const canLoad = token !== null || mock
   const permissions = identity?.permissions ?? (mock ? MOCK_PERMISSIONS : [])
@@ -140,14 +141,16 @@ export function SettingsPage({ token, identity, onSaved }: SettingsPageProps) {
           <h1>Settings</h1>
           <p>
             Restaurant, billing, devices and administration.
-            {!canLoad
-              ? ' Sign in to load and save settings.'
-              : !canManage
-                ? ' You have view-only access.'
-                : ''}
+            {canLoad && !canManage ? ' You have view-only access.' : ''}
           </p>
         </div>
         <div className="settings-header-actions">
+          {!canLoad && onRequestSignIn ? (
+            <button type="button" className="settings-btn settings-btn-primary" onClick={onRequestSignIn}>
+              <AppIcon name="signIn" size={15} />
+              Sign in to manage
+            </button>
+          ) : null}
           {isDirty ? (
             <button type="button" className="settings-btn settings-btn-ghost" onClick={handleReset} disabled={saving}>
               Discard
@@ -168,7 +171,26 @@ export function SettingsPage({ token, identity, onSaved }: SettingsPageProps) {
       {error ? <div className="settings-banner settings-banner-error" role="alert">{error}</div> : null}
       {notice ? <div className="settings-banner settings-banner-success" role="status">{notice}</div> : null}
 
-      {loading ? (
+      {!canLoad ? (
+        <div className="settings-preview" role="status">
+          <div className="settings-preview-icon">
+            <AppIcon name="info" size={18} />
+          </div>
+          <div className="settings-preview-body">
+            <h2>Sign in to view and edit settings</h2>
+            <p>
+              Settings are stored in this branch&apos;s local database. Sign in as the owner to load real values and make
+              changes. The form is hidden until then so it never shows placeholder values.
+            </p>
+            {onRequestSignIn ? (
+              <button type="button" className="settings-btn settings-btn-primary" onClick={onRequestSignIn}>
+                <AppIcon name="signIn" size={15} />
+                Sign in
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : loading ? (
         <div className="settings-loading">Loading settings...</div>
       ) : (
         <div className="settings-sections">
@@ -193,16 +215,16 @@ export function SettingsPage({ token, identity, onSaved }: SettingsPageProps) {
             </section>
           ))}
 
-          {canLoad && permissions.includes('users.view') ? (
+          {permissions.includes('users.view') ? (
             <AdminUsers token={token ?? ''} canManage={permissions.includes('users.manage')} />
           ) : null}
-          {canLoad && permissions.includes('features.manage') ? (
+          {permissions.includes('features.manage') ? (
             <AdminFeatures token={token ?? ''} canManage={permissions.includes('features.manage')} />
           ) : null}
-          {canLoad && permissions.includes('backup.create') ? (
+          {permissions.includes('backup.create') ? (
             <AdminBackups token={token ?? ''} canRestore={permissions.includes('backup.restore')} />
           ) : null}
-          {canLoad && permissions.includes('audit.view') ? <AdminAudit token={token ?? ''} /> : null}
+          {permissions.includes('audit.view') ? <AdminAudit token={token ?? ''} /> : null}
         </div>
       )}
     </div>
