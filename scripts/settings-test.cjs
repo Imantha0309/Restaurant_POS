@@ -53,6 +53,10 @@ async function main() {
     assert.equal(current['branch.code'], 'BR1')
     assert.equal(current['printer.receiptFooter'], '')
     assert.equal(current['localization.currency'], 'LKR')
+    assert.equal(current['billing.taxEnabled'], true)
+    assert.equal(current['billing.taxRate'], 8)
+    assert.equal(current['billing.serviceChargeEnabled'], true)
+    assert.equal(current['billing.serviceChargeRate'], 10)
   })
 
   await test('2. Valid settings save, reload, and are written to the audit log', () => {

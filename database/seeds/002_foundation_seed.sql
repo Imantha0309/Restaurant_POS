@@ -96,9 +96,9 @@ INSERT OR IGNORE INTO settings (key, value_json) VALUES
   ('localization.currency', '"LKR"'),
   ('localization.dateFormat', '"DD/MM/YYYY"'),
   ('localization.timezone', '"Asia/Colombo"'),
-  ('billing.taxEnabled', 'false'),
-  ('billing.taxRate', '0'),
-  ('billing.serviceChargeEnabled', 'false'),
-  ('billing.serviceChargeRate', '0'),
+  ('billing.taxEnabled', 'true'),
+  ('billing.taxRate', '8'),
+  ('billing.serviceChargeEnabled', 'true'),
+  ('billing.serviceChargeRate', '10'),
   ('billing.cashRounding', '"none"'),
   ('system.backupLocation', '""');
