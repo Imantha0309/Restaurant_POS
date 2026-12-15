@@ -177,3 +177,28 @@
   .settings-fields { grid-template-columns: 1fr; }
   .settings-form-grid { grid-template-columns: 1fr; }
 }
+.settings-preview {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+}
+.settings-preview-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--primary-soft, rgba(37, 99, 235, 0.08));
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.settings-preview-body { display: flex; flex-direction: column; gap: 8px; }
+.settings-preview-body h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.settings-preview-body p { margin: 0; font-size: 13px; color: var(--text-muted); max-width: 640px; line-height: 1.5; }
+.settings-preview-body .settings-btn { align-self: flex-start; margin-top: 4px; }
