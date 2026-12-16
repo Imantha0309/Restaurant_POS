@@ -23,6 +23,7 @@ import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
 import { assignRoleToUser, listPermissions, listRoles } from '../services/rbac-service'
 import { createPosSale } from '../services/pos-sales-service'
+import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
 import { sqliteAdapter } from '../services/database-adapter'
 import { getSettings, updateSettings } from '../services/settings-service'
 import { registerTablesIpcHandlers } from './tables-handlers'
@@ -241,6 +242,25 @@ export function registerIpcHandlers(): void {
     }),
   )
 
+  ipcMain.handle('inventory:list', (_event, token: unknown) =>
+    handleIpc(() => listInventoryItems(requirePermission(token, 'inventory.view'))),
+  )
+
+  ipcMain.handle('inventory:preview', () =>
+    handleIpc(() => previewInventoryItems()),
+  )
+
+  ipcMain.handle('inventory:create', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => createInventoryItem(input, requirePermission(token, 'inventory.manage'))),
+  )
+
+  ipcMain.handle('inventory:update', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => updateInventoryItem(id, input, requirePermission(token, 'inventory.manage'))),
+  )
+
+  ipcMain.handle('inventory:remove', (_event, token: unknown, id: unknown) =>
+    handleIpc(() => removeInventoryItem(id, requirePermission(token, 'inventory.manage'))),
+  )
   ipcMain.handle('pos:createSale', (_event, token: unknown, input: unknown) =>
     handleIpc(() => {
       const actor = requirePermission(token, 'pos.access')

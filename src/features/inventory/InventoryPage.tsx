@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { AppIcon } from '../../components/common/AppIcon'
-import type { AuthIdentity } from '../../types/electron-api'
+import { getElectronApi, unwrap, usingBrowserMock } from '../../services/ipc'
+import type { AuthIdentity, InventoryItemInput, InventoryItemRecord } from '../../types/electron-api'
 import './inventory.css'
 
 interface InventoryPageProps {
@@ -11,30 +12,27 @@ interface InventoryPageProps {
 
 type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'not_tracked'
 
-interface StockItem {
-  id: number
+interface Draft {
   sku: string
   name: string
   category: string
-  stockTracked: boolean
-  stockQty: number
-  reorderLevel: number
   unit: string
-  updatedAt: string
+  stockTracked: boolean
+  stockQty: string
+  reorderLevel: string
 }
 
-const DEMO_STOCK: StockItem[] = [
-  { id: 1, sku: 'RM-001', name: 'Basmati Rice', category: 'Raw Materials', stockTracked: true, stockQty: 42, reorderLevel: 15, unit: 'kg', updatedAt: '2026-12-04T08:30:00Z' },
-  { id: 2, sku: 'RM-002', name: 'Chicken Breast', category: 'Raw Materials', stockTracked: true, stockQty: 8, reorderLevel: 10, unit: 'kg', updatedAt: '2026-12-04T07:45:00Z' },
-  { id: 3, sku: 'RM-003', name: 'Cheese', category: 'Raw Materials', stockTracked: true, stockQty: 0, reorderLevel: 5, unit: 'kg', updatedAt: '2026-12-03T18:10:00Z' },
-  { id: 4, sku: 'BV-001', name: 'Coca-Cola 330ml', category: 'Beverages', stockTracked: true, stockQty: 96, reorderLevel: 24, unit: 'cans', updatedAt: '2026-12-04T09:00:00Z' },
-  { id: 5, sku: 'BV-002', name: 'Bottled Water', category: 'Beverages', stockTracked: true, stockQty: 18, reorderLevel: 20, unit: 'bottles', updatedAt: '2026-12-04T09:00:00Z' },
-  { id: 6, sku: 'DS-001', name: 'Chocolate Cake Slice', category: 'Desserts', stockTracked: false, stockQty: 0, reorderLevel: 0, unit: 'pcs', updatedAt: '2026-12-02T12:00:00Z' },
-  { id: 7, sku: 'SP-001', name: 'Chili Powder', category: 'Spices', stockTracked: true, stockQty: 6, reorderLevel: 3, unit: 'kg', updatedAt: '2026-12-04T06:20:00Z' },
-  { id: 8, sku: 'PK-001', name: 'Takeaway Containers', category: 'Packaging', stockTracked: true, stockQty: 140, reorderLevel: 50, unit: 'pcs', updatedAt: '2026-12-04T08:00:00Z' },
-]
+const EMPTY_DRAFT: Draft = {
+  sku: '',
+  name: '',
+  category: '',
+  unit: 'pcs',
+  stockTracked: true,
+  stockQty: '0',
+  reorderLevel: '0',
+}
 
-function getStatus(item: StockItem): StockStatus {
+function getStatus(item: InventoryItemRecord): StockStatus {
   if (!item.stockTracked) return 'not_tracked'
   if (item.stockQty <= 0) return 'out_of_stock'
   if (item.stockQty <= item.reorderLevel) return 'low_stock'
@@ -43,27 +41,117 @@ function getStatus(item: StockItem): StockStatus {
 
 function statusLabel(status: StockStatus): string {
   switch (status) {
-    case 'in_stock': return 'In stock'
-    case 'low_stock': return 'Low stock'
-    case 'out_of_stock': return 'Out of stock'
-    case 'not_tracked': return 'Not tracked'
+    case 'in_stock':
+      return 'In stock'
+    case 'low_stock':
+      return 'Low stock'
+    case 'out_of_stock':
+      return 'Out of stock'
+    case 'not_tracked':
+      return 'Not tracked'
   }
 }
 
 function formatDate(value: string): string {
-  const d = new Date(value)
+  const d = new Date(value.includes('T') ? value : `${value}Z`)
   if (Number.isNaN(d.getTime())) return value
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(d)
+}
+
+function draftFrom(item: InventoryItemRecord): Draft {
+  return {
+    sku: item.sku,
+    name: item.name,
+    category: item.category,
+    unit: item.unit,
+    stockTracked: item.stockTracked,
+    stockQty: String(item.stockQty),
+    reorderLevel: String(item.reorderLevel),
+  }
+}
+
+function parseQty(value: string, label: string): number {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be 0 or more.`)
+  return Math.round(n * 1000) / 1000
+}
+
+function toInput(draft: Draft): InventoryItemInput {
+  const sku = draft.sku.trim()
+  const name = draft.name.trim()
+  if (!sku) throw new Error('SKU is required.')
+  if (!name) throw new Error('Name is required.')
+  const stockTracked = draft.stockTracked
+  return {
+    sku,
+    name,
+    category: draft.category.trim(),
+    unit: draft.unit.trim() || 'pcs',
+    stockTracked,
+    stockQty: stockTracked ? parseQty(draft.stockQty || '0', 'Quantity') : 0,
+    reorderLevel: stockTracked ? parseQty(draft.reorderLevel || '0', 'Reorder level') : 0,
+  }
 }
 
 export function InventoryPage({ token, identity }: InventoryPageProps) {
-  const [items, setItems] = useState<StockItem[]>(DEMO_STOCK)
+  const [items, setItems] = useState<InventoryItemRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StockStatus | 'all'>('all')
+
   const [adjustingId, setAdjustingId] = useState<number | null>(null)
   const [adjustDelta, setAdjustDelta] = useState(0)
 
-  const canManage = !!token && (identity?.permissions.includes('inventory.manage') ?? false)
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editing, setEditing] = useState<InventoryItemRecord | null>(null)
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
+  const [saving, setSaving] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  // Browser demo mode is fully interactive via localStorage; Electron's
+  // signed-out preview shows live SQLite data but is read-only (no actor).
+  const isDemoMode = usingBrowserMock()
+  const canManage = isDemoMode || (token !== null && (identity?.permissions.includes('inventory.manage') ?? false))
+
+  const load = useCallback(async () => {
+    try {
+      const api = getElectronApi().inventory
+      const data = unwrap(token ? await api.list(token) : await api.preview())
+      setItems(data)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load inventory.')
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const api = getElectronApi().inventory
+        const data = unwrap(token ? await api.list(token) : await api.preview())
+        if (!active) return
+        setItems(data)
+        setError(null)
+      } catch (cause) {
+        if (!active) return
+        setError(cause instanceof Error ? cause.message : 'Unable to load inventory.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [token])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -71,7 +159,7 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
       const status = getStatus(item)
       if (statusFilter !== 'all' && status !== statusFilter) return false
       if (!q) return true
-      return [item.sku, item.name, item.category].some((f) => f.toLowerCase().includes(q))
+      return [item.sku, item.name, item.category, item.unit].some((f) => f.toLowerCase().includes(q))
     })
   }, [items, query, statusFilter])
 
@@ -85,30 +173,141 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
     }
   }, [items])
 
-  const applyAdjust = (id: number) => {
-    if (!canManage || adjustDelta === 0) return
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id || !item.stockTracked) return item
-        const nextQty = Math.max(0, item.stockQty + adjustDelta)
-        return { ...item, stockQty: nextQty, updatedAt: new Date().toISOString() }
-      }),
-    )
-    setAdjustingId(null)
-    setAdjustDelta(0)
+  const openCreate = () => {
+    setEditing(null)
+    setDraft(EMPTY_DRAFT)
+    setFormError(null)
+    setEditorOpen(true)
+  }
+
+  const openEdit = (item: InventoryItemRecord) => {
+    setEditing(item)
+    setDraft(draftFrom(item))
+    setFormError(null)
+    setEditorOpen(true)
+  }
+
+  const closeEditor = () => {
+    if (saving) return
+    setEditorOpen(false)
+    setEditing(null)
+    setFormError(null)
+  }
+
+  const saveItem = async () => {
+    if (!canManage || (!isDemoMode && !token)) return
+    setFormError(null)
+    setNotice(null)
+    let input: InventoryItemInput
+    try {
+      input = toInput(draft)
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : 'Invalid item details.')
+      return
+    }
+    setSaving(true)
+    try {
+      if (editing) {
+        const updated = unwrap(await getElectronApi().inventory.update(token ?? '', editing.id, input))
+        setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))
+        setNotice(`"${updated.name}" updated.`)
+      } else {
+        const created = unwrap(await getElectronApi().inventory.create(token ?? '', input))
+        setItems((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id))
+        setNotice(`"${created.name}" added.`)
+      }
+      setEditorOpen(false)
+      setEditing(null)
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : 'Unable to save item.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const removeItem = async (item: InventoryItemRecord) => {
+    if (!canManage || (!isDemoMode && !token)) return
+    const confirmed = window.confirm(`Remove "${item.name}" (${item.sku}) from stock? This cannot be undone.`)
+    if (!confirmed) return
+    setError(null)
+    setNotice(null)
+    try {
+      unwrap(await getElectronApi().inventory.remove(token ?? '', item.id))
+      setItems((prev) => prev.filter((i) => i.id !== item.id))
+      if (adjustingId === item.id) {
+        setAdjustingId(null)
+        setAdjustDelta(0)
+      }
+      setNotice(`"${item.name}" removed.`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to remove item.')
+    }
+  }
+
+  const applyAdjust = async (item: InventoryItemRecord) => {
+    if (!canManage || (!isDemoMode && !token) || adjustDelta === 0) return
+    setError(null)
+    setNotice(null)
+    const nextQty = Math.max(0, Math.round((item.stockQty + adjustDelta) * 1000) / 1000)
+    const input: InventoryItemInput = {
+      sku: item.sku,
+      name: item.name,
+      category: item.category,
+      unit: item.unit,
+      stockTracked: item.stockTracked,
+      stockQty: nextQty,
+      reorderLevel: item.reorderLevel,
+    }
+    try {
+      const updated = unwrap(await getElectronApi().inventory.update(token ?? '', item.id, input))
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))
+      setNotice(`"${updated.name}" quantity updated to ${updated.stockQty} ${updated.unit}.`)
+      setAdjustingId(null)
+      setAdjustDelta(0)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to adjust stock.')
+    }
   }
 
   return (
     <div className="inventory-page">
-      <header className="inventory-header">
+      <header className="inventory-header inventory-header-row">
         <div>
           <h1>Inventory / Stock</h1>
           <p>
             Track stock levels, spot low inventory, and adjust quantities.
-            {!token ? ' Preview mode uses demo stock data.' : !canManage ? ' View-only access.' : ''}
+            {isDemoMode
+              ? ' Browser demo mode uses local sample data.'
+              : !token
+                ? ' Preview mode is read-only. Sign in to manage stock.'
+                : !canManage
+                  ? ' View-only access.'
+                  : ''}
           </p>
         </div>
+        <div className="inventory-header-actions">
+          <button
+            type="button"
+            className="inventory-action"
+            onClick={() => {
+              setLoading(true)
+              setError(null)
+              void load()
+            }}
+            disabled={loading}
+          >
+            <AppIcon name="refresh" size={14} />
+            Refresh
+          </button>
+          <button type="button" className="inventory-action primary" onClick={openCreate} disabled={!canManage}>
+            <AppIcon name="plus" size={14} />
+            Add item
+          </button>
+        </div>
       </header>
+
+      {error ? <div className="inventory-banner is-error" role="alert">{error}</div> : null}
+      {notice ? <div className="inventory-banner is-success" role="status">{notice}</div> : null}
 
       <section className="inventory-stats" aria-label="Inventory summary">
         <div className="inventory-stat"><span>Total items</span><strong>{stats.total}</strong></div>
@@ -141,11 +340,13 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
               <th>Reorder</th>
               <th>Status</th>
               <th>Updated</th>
-              <th>Adjust</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {loading ? (
+              <tr><td colSpan={7} className="inventory-empty">Loading inventory...</td></tr>
+            ) : filtered.length === 0 ? (
               <tr><td colSpan={7} className="inventory-empty">No inventory items match your filters.</td></tr>
             ) : filtered.map((item) => {
               const status = getStatus(item)
@@ -158,36 +359,38 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
                       <span>{item.sku}</span>
                     </div>
                   </td>
-                  <td>{item.category}</td>
+                  <td>{item.category || <span className="inventory-muted">—</span>}</td>
                   <td>{item.stockTracked ? `${item.stockQty} ${item.unit}` : '—'}</td>
                   <td>{item.stockTracked ? `${item.reorderLevel} ${item.unit}` : '—'}</td>
                   <td><span className={`inventory-badge is-${status}`}>{statusLabel(status)}</span></td>
                   <td>{formatDate(item.updatedAt)}</td>
                   <td>
-                    {!item.stockTracked ? (
-                      <span className="inventory-muted">—</span>
-                    ) : adjusting ? (
-                      <div className="inventory-adjust">
-                        <input
-                          type="number"
-                          value={adjustDelta}
-                          onChange={(e) => setAdjustDelta(Number(e.target.value))}
-                          aria-label={`Adjust ${item.name}`}
-                        />
-                        <button type="button" className="inventory-action" onClick={() => applyAdjust(item.id)} disabled={!canManage || adjustDelta === 0}>Apply</button>
-                        <button type="button" className="inventory-action ghost" onClick={() => { setAdjustingId(null); setAdjustDelta(0) }}>Cancel</button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="inventory-action"
-                        onClick={() => { setAdjustingId(item.id); setAdjustDelta(0) }}
-                        disabled={!canManage}
-                        title={canManage ? 'Adjust stock' : 'Requires inventory.manage permission'}
-                      >
-                        Adjust
-                      </button>
-                    )}
+                    <div className="inventory-row-actions">
+                      {item.stockTracked && adjusting ? (
+                        <div className="inventory-adjust">
+                          <input
+                            type="number"
+                            value={adjustDelta}
+                            onChange={(e) => setAdjustDelta(Number(e.target.value))}
+                            aria-label={`Adjust ${item.name}`}
+                          />
+                          <button type="button" className="inventory-action" onClick={() => void applyAdjust(item)} disabled={!canManage || adjustDelta === 0}>Apply</button>
+                          <button type="button" className="inventory-action ghost" onClick={() => { setAdjustingId(null); setAdjustDelta(0) }}>Cancel</button>
+                        </div>
+                      ) : item.stockTracked ? (
+                        <button
+                          type="button"
+                          className="inventory-action"
+                          onClick={() => { setAdjustingId(item.id); setAdjustDelta(0) }}
+                          disabled={!canManage}
+                          title={canManage ? 'Adjust stock' : 'Requires inventory.manage permission'}
+                        >
+                          Adjust
+                        </button>
+                      ) : null}
+                      <button type="button" className="inventory-action" onClick={() => openEdit(item)} disabled={!canManage}>Edit</button>
+                      <button type="button" className="inventory-action danger" onClick={() => void removeItem(item)} disabled={!canManage}>Remove</button>
+                    </div>
                   </td>
                 </tr>
               )
@@ -195,6 +398,60 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
           </tbody>
         </table>
       </div>
+
+      {editorOpen ? (
+        <div className="inventory-modal-backdrop" role="dialog" aria-modal="true" aria-label={editing ? 'Edit stock item' : 'Add stock item'}>
+          <div className="inventory-modal">
+            <header className="inventory-modal-head">
+              <div>
+                <h2>{editing ? 'Edit stock item' : 'Add stock item'}</h2>
+                <p>{editing ? `Update ${editing.name}.` : 'Add a new item to track in stock.'}</p>
+              </div>
+              <button type="button" className="inventory-action ghost" onClick={closeEditor} disabled={saving}>Close</button>
+            </header>
+
+            {formError ? <div className="inventory-banner is-error" role="alert">{formError}</div> : null}
+
+            <div className="inventory-form-grid">
+              <label className="inventory-field">
+                <span>SKU *</span>
+                <input value={draft.sku} onChange={(e) => setDraft((d) => ({ ...d, sku: e.target.value }))} placeholder="e.g. RM-001" />
+              </label>
+              <label className="inventory-field">
+                <span>Name *</span>
+                <input value={draft.name} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} placeholder="Item name" />
+              </label>
+              <label className="inventory-field">
+                <span>Category</span>
+                <input value={draft.category} onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))} placeholder="e.g. Raw Materials" />
+              </label>
+              <label className="inventory-field">
+                <span>Unit</span>
+                <input value={draft.unit} onChange={(e) => setDraft((d) => ({ ...d, unit: e.target.value }))} placeholder="pcs / kg / L" />
+              </label>
+              <label className="inventory-field inventory-field-check">
+                <input type="checkbox" checked={draft.stockTracked} onChange={(e) => setDraft((d) => ({ ...d, stockTracked: e.target.checked }))} />
+                <span>Track stock quantity</span>
+              </label>
+              <label className="inventory-field">
+                <span>Quantity</span>
+                <input type="number" min={0} step="any" value={draft.stockQty} disabled={!draft.stockTracked} onChange={(e) => setDraft((d) => ({ ...d, stockQty: e.target.value }))} />
+              </label>
+              <label className="inventory-field">
+                <span>Reorder level</span>
+                <input type="number" min={0} step="any" value={draft.reorderLevel} disabled={!draft.stockTracked} onChange={(e) => setDraft((d) => ({ ...d, reorderLevel: e.target.value }))} />
+              </label>
+            </div>
+
+            <footer className="inventory-modal-foot">
+              <button type="button" className="inventory-action ghost" onClick={closeEditor} disabled={saving}>Cancel</button>
+              <button type="button" className="inventory-action primary" onClick={() => void saveItem()} disabled={saving}>
+                {saving ? 'Saving...' : editing ? 'Save changes' : 'Add item'}
+              </button>
+            </footer>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -97,6 +97,29 @@ export interface PosSaleRecord {
   }>
 }
 
+export interface InventoryItemRecord {
+  id: number
+  sku: string
+  name: string
+  category: string
+  unit: string
+  stockTracked: boolean
+  stockQty: number
+  reorderLevel: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InventoryItemInput {
+  sku: string
+  name: string
+  category: string
+  unit: string
+  stockTracked: boolean
+  stockQty: number
+  reorderLevel: number
+}
+
 export interface ElectronApi {
   auth: {
     hashPolicy(): Promise<IpcResult<{ algorithm: string; keyLength: number }>>
@@ -196,6 +219,13 @@ export interface ElectronApi {
     splitBill(token: string, orderId: number, splits: unknown): Promise<IpcResult<BillSplitRecord[]>>
     printBill(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
     unmerge(token: string, mergeId: number): Promise<IpcResult<UnmergeResult>>
+  }
+  inventory: {
+    list(token: string): Promise<IpcResult<InventoryItemRecord[]>>
+    preview(): Promise<IpcResult<InventoryItemRecord[]>>
+    create(token: string, input: unknown): Promise<IpcResult<InventoryItemRecord>>
+    update(token: string, id: number, input: unknown): Promise<IpcResult<InventoryItemRecord>>
+    remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
   }
   pos: {
     createSale(token: string, input: unknown): Promise<IpcResult<PosSaleRecord>>

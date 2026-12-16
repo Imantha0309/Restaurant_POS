@@ -88,6 +88,43 @@ function writeTablesSnapshot(snapshot: TablesSnapshot): void {
   writeJson(TABLES_MOCK_KEY, snapshot)
 }
 
+const INVENTORY_KEY = 'mock_inventory'
+
+interface StoredInventoryItem {
+  id: number
+  sku: string
+  name: string
+  category: string
+  unit: string
+  stockTracked: boolean
+  stockQty: number
+  reorderLevel: number
+  createdAt: string
+  updatedAt: string
+}
+
+const DEMO_INVENTORY: StoredInventoryItem[] = [
+  { id: 1, sku: 'RM-001', name: 'Basmati Rice', category: 'Raw Materials', stockTracked: true, stockQty: 42, reorderLevel: 15, unit: 'kg', createdAt: '2026-12-04T08:30:00Z', updatedAt: '2026-12-04T08:30:00Z' },
+  { id: 2, sku: 'RM-002', name: 'Chicken Breast', category: 'Raw Materials', stockTracked: true, stockQty: 8, reorderLevel: 10, unit: 'kg', createdAt: '2026-12-04T07:45:00Z', updatedAt: '2026-12-04T07:45:00Z' },
+  { id: 3, sku: 'RM-003', name: 'Cheese', category: 'Raw Materials', stockTracked: true, stockQty: 0, reorderLevel: 5, unit: 'kg', createdAt: '2026-12-03T18:10:00Z', updatedAt: '2026-12-03T18:10:00Z' },
+  { id: 4, sku: 'BV-001', name: 'Coca-Cola 330ml', category: 'Beverages', stockTracked: true, stockQty: 96, reorderLevel: 24, unit: 'cans', createdAt: '2026-12-04T09:00:00Z', updatedAt: '2026-12-04T09:00:00Z' },
+  { id: 5, sku: 'BV-002', name: 'Bottled Water', category: 'Beverages', stockTracked: true, stockQty: 18, reorderLevel: 20, unit: 'bottles', createdAt: '2026-12-04T09:00:00Z', updatedAt: '2026-12-04T09:00:00Z' },
+  { id: 6, sku: 'DS-001', name: 'Chocolate Cake Slice', category: 'Desserts', stockTracked: false, stockQty: 0, reorderLevel: 0, unit: 'pcs', createdAt: '2026-12-02T12:00:00Z', updatedAt: '2026-12-02T12:00:00Z' },
+  { id: 7, sku: 'SP-001', name: 'Chili Powder', category: 'Spices', stockTracked: true, stockQty: 6, reorderLevel: 3, unit: 'kg', createdAt: '2026-12-04T06:20:00Z', updatedAt: '2026-12-04T06:20:00Z' },
+  { id: 8, sku: 'PK-001', name: 'Takeaway Containers', category: 'Packaging', stockTracked: true, stockQty: 140, reorderLevel: 50, unit: 'pcs', createdAt: '2026-12-04T08:00:00Z', updatedAt: '2026-12-04T08:00:00Z' },
+]
+
+function readInventory(): StoredInventoryItem[] {
+  const stored = readJson<StoredInventoryItem[] | null>(INVENTORY_KEY, null)
+  if (stored && Array.isArray(stored)) return stored
+  writeJson(INVENTORY_KEY, DEMO_INVENTORY)
+  return DEMO_INVENTORY.map((i) => ({ ...i }))
+}
+
+function writeInventory(items: StoredInventoryItem[]): void {
+  writeJson(INVENTORY_KEY, items)
+}
+
 function nextId(items: Array<{ id: number }>): number {
   return items.reduce((max, item) => Math.max(max, item.id), 0) + 1
 }
@@ -353,6 +390,79 @@ export const browserMock: ElectronApi = {
     async splitBill() { return fail('Split is not supported in browser demo mode.') },
     async printBill(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.billPrintedAt=new Date().toISOString(); writeTablesSnapshot(snap); return ok(o) },
     async unmerge() { return fail('Unmerge is not supported in browser demo mode.') },
+  },
+
+  inventory: {
+    async list() {
+      return ok(readInventory())
+    },
+    async preview() {
+      return ok(readInventory())
+    },
+    async create(_token: string, input: unknown) {
+      const v = (input ?? {}) as Record<string, unknown>
+      const sku = String(v.sku ?? '').trim()
+      const name = String(v.name ?? '').trim()
+      if (!sku) return fail('SKU is required.')
+      if (!name) return fail('Name is required.')
+      const items = readInventory()
+      if (items.some((i) => i.sku.toLowerCase() === sku.toLowerCase())) {
+        return fail(`SKU "${sku}" is already in use.`)
+      }
+      const now = new Date().toISOString()
+      const stockTracked = v.stockTracked !== false
+      const item: StoredInventoryItem = {
+        id: Math.max(0, ...items.map((i) => i.id)) + 1,
+        sku,
+        name,
+        category: String(v.category ?? '').trim(),
+        unit: String(v.unit ?? 'pcs').trim() || 'pcs',
+        stockTracked,
+        stockQty: stockTracked ? Math.max(0, Number(v.stockQty ?? 0) || 0) : 0,
+        reorderLevel: stockTracked ? Math.max(0, Number(v.reorderLevel ?? 0) || 0) : 0,
+        createdAt: now,
+        updatedAt: now,
+      }
+      writeInventory([...items, item])
+      return ok(item)
+    },
+    async update(_token: string, id: unknown, input: unknown) {
+      const itemId = Number(id)
+      const items = readInventory()
+      const idx = items.findIndex((i) => i.id === itemId)
+      if (idx < 0) return fail('Stock item not found.')
+      const v = (input ?? {}) as Record<string, unknown>
+      const sku = String(v.sku ?? '').trim()
+      const name = String(v.name ?? '').trim()
+      if (!sku) return fail('SKU is required.')
+      if (!name) return fail('Name is required.')
+      if (items.some((i) => i.id !== itemId && i.sku.toLowerCase() === sku.toLowerCase())) {
+        return fail(`SKU "${sku}" is already in use.`)
+      }
+      const stockTracked = v.stockTracked !== false
+      const updated: StoredInventoryItem = {
+        ...items[idx],
+        sku,
+        name,
+        category: String(v.category ?? '').trim(),
+        unit: String(v.unit ?? 'pcs').trim() || 'pcs',
+        stockTracked,
+        stockQty: stockTracked ? Math.max(0, Number(v.stockQty ?? 0) || 0) : 0,
+        reorderLevel: stockTracked ? Math.max(0, Number(v.reorderLevel ?? 0) || 0) : 0,
+        updatedAt: new Date().toISOString(),
+      }
+      const next = [...items]
+      next[idx] = updated
+      writeInventory(next)
+      return ok(updated)
+    },
+    async remove(_token: string, id: unknown) {
+      const itemId = Number(id)
+      const items = readInventory()
+      if (!items.some((i) => i.id === itemId)) return fail('Stock item not found.')
+      writeInventory(items.filter((i) => i.id !== itemId))
+      return ok({ deleted: true, id: itemId })
+    },
   },
 
   printer: {

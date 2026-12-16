@@ -136,6 +136,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('backup:restore', token, filePath),
   },
 
+  inventory: {
+    list: (token: string): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('inventory:list', token),
+    preview: (): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('inventory:preview'),
+    create: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('inventory:create', token, input),
+    update: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('inventory:update', token, id, input),
+    remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
+      ipcRenderer.invoke('inventory:remove', token, id),
+  },
+
   tables: {
     list: (token: string): Promise<IpcResult<TablesSnapshot>> =>
       ipcRenderer.invoke('tables:list', token),
