@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 
 import { AppIcon } from '../../../components/common/AppIcon'
 import { ThemeToggle } from '../../../components/common/ThemeToggle'
-import type { AuthIdentity } from '../../../types/electron-api'
+import type { AuthIdentity, SyncStatus } from '../../../types/electron-api'
 import { settingString } from '../hooks/useAppSettings'
 import type { DeviceStatuses } from '../hooks/useDeviceStatus'
 import { SEARCH_ITEMS } from '../navigation'
@@ -16,12 +16,17 @@ interface TopNavigationProps {
   identity: AuthIdentity | null
   settings: Record<string, unknown>
   devices: DeviceStatuses
+  sync: SyncStatus
+  stale: boolean
+  syncLabel: string
+  lastSyncLabel: string
+  onRefreshSync: () => Promise<void>
   multiBranchEnabled: boolean
   onLogout: () => void
   onSignIn: () => void
 }
 
-type OpenPanel = 'branch' | 'notifications' | 'profile' | 'search' | 'terminal' | 'kds' | 'printer' | null
+type OpenPanel = 'branch' | 'notifications' | 'profile' | 'search' | 'terminal' | 'kds' | 'printer' | 'sync' | null
 
 const BRANCHES = ['Main Branch', 'Colombo Fort Branch', 'Kandy Branch']
 
@@ -66,6 +71,11 @@ export function TopNavigation({
   identity,
   settings,
   devices,
+  sync,
+  stale,
+  syncLabel,
+  lastSyncLabel,
+  onRefreshSync,
   multiBranchEnabled,
   onLogout,
   onSignIn,
@@ -84,6 +94,9 @@ export function TopNavigation({
   const terminalId = settingString(settings, 'terminal.id', 'TERM-01')
   const userName = identity?.fullName ?? 'Demo User'
   const { kds, printer, checkKds, checkPrinter } = devices
+  const manager = (identity?.permissions ?? []).includes('settings.manage') || (identity?.roles ?? []).some((r) => ['owner', 'system_admin', 'branch_manager'].includes(r))
+  const authProblem = typeof sync.lastError === 'string' && /unauthorized|revoked|invalid|forbidden/i.test(sync.lastError)
+  const syncWarn = sync.connected && (stale || authProblem)
   const matchedSuggestions = SEARCH_ITEMS.filter((item) =>
     item.label.toLowerCase().includes(query.trim().toLowerCase()),
   )
@@ -298,6 +311,35 @@ export function TopNavigation({
               <div className="shell-status-detail"><strong>Detail</strong><span>{printer.detail}</span></div>
               {printer.lastCheckedAt ? <div className="shell-status-detail"><strong>Checked</strong><span>{printer.lastCheckedAt}</span></div> : null}
               <button type="button" className="shell-status-action" onClick={checkPrinter}>Refresh</button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="shell-status-wrap">
+          <button
+            type="button"
+            className={`shell-status-pill shell-status-button${syncWarn ? ' is-disconnected' : ' is-connected'}`}
+            title={sync.connected ? 'Head office sync status' : 'Head office sync is off'}
+            onClick={() => toggle('sync')}
+            aria-expanded={openPanel === 'sync'}
+          >
+            <AppIcon name="activity" size={14} />
+            {syncLabel}
+          </button>
+          {openPanel === 'sync' ? (
+            <div className="shell-dropdown shell-status-dropdown">
+              <span className="shell-dropdown-title">Head office sync</span>
+              <div className="shell-status-detail"><strong>State</strong><span>{sync.connected ? 'Connected' : 'Off'}</span></div>
+              <div className="shell-status-detail"><strong>Server</strong><span>{sync.serverUrl ?? 'Not set'}</span></div>
+              {sync.branchCode ? <div className="shell-status-detail"><strong>Branch</strong><span>{sync.branchName ?? sync.branchCode}</span></div> : null}
+              <div className="shell-status-detail"><strong>Last sync</strong><span>{lastSyncLabel}</span></div>
+              {manager ? (
+                <>
+                  <div className="shell-status-detail"><strong>Waiting</strong><span>{sync.pendingCount}</span></div>
+                  {typeof sync.lastError === 'string' ? <div className="shell-status-detail"><strong>Last error</strong><span>{sync.lastError}</span></div> : null}
+                </>
+              ) : null}
+              <button type="button" className="shell-status-action" onClick={() => void onRefreshSync()}>Refresh</button>
             </div>
           ) : null}
         </div>

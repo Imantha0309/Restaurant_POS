@@ -120,6 +120,18 @@ export interface InventoryItemInput {
   reorderLevel: number
 }
 
+export interface SyncStatus {
+  connected: boolean
+  serverUrl: string | null
+  branchCode: string | null
+  branchName: string | null
+  lastSuccessAt: string | null
+  lastError: string | null
+  pendingCount: number
+  lastPushAttemptAt: string | null
+  syncing: boolean
+}
+
 export interface ElectronApi {
   auth: {
     hashPolicy(): Promise<IpcResult<{ algorithm: string; keyLength: number }>>
@@ -229,6 +241,11 @@ export interface ElectronApi {
   }
   pos: {
     createSale(token: string, input: unknown): Promise<IpcResult<PosSaleRecord>>
+  }
+  sync: {
+    status(): Promise<IpcResult<SyncStatus>>
+    connect(token: string, input: { serverUrl: string; code: string }): Promise<IpcResult<SyncStatus>>
+    disconnect(token: string): Promise<IpcResult<SyncStatus>>
   }
   printer: {
     printReceipt(input: {

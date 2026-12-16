@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { closeDatabase, openDatabase, runMigrations, runSeeds } from '../database/index'
 import { registerIpcHandlers } from '../ipc/index'
+import { startSyncScheduler, stopSyncScheduler } from '../services/sync-service'
 
 // The name decides the userData folder, which holds the database. It must be
 // set before anything reads app.getPath('userData').
@@ -67,6 +68,7 @@ app.whenReady().then(() => {
   // macOS ignores the window icon; the dock has its own.
   app.dock?.setIcon(APP_ICON)
   registerIpcHandlers()
+  startSyncScheduler()
   setApplicationMenu()
   createWindow()
 
@@ -78,6 +80,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  stopSyncScheduler()
   closeDatabase()
 })
 

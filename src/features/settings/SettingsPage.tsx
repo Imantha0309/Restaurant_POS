@@ -9,6 +9,7 @@ import { AdminFeatures } from './AdminFeatures'
 import { AdminUsers } from './AdminUsers'
 import { SettingsField } from './SettingsField'
 import { SECTIONS, validateSetting, type SettingsMap } from './settings-fields'
+import { SyncConnect } from './SyncConnect'
 import './settings.css'
 
 interface SettingsPageProps {
@@ -215,6 +216,7 @@ export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: Sett
             </section>
           ))}
 
+          {permissions.includes('settings.manage') ? <SyncConnect token={token ?? ''} /> : null}
           {permissions.includes('users.view') ? (
             <AdminUsers token={token ?? ''} canManage={permissions.includes('users.manage')} />
           ) : null}

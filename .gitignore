@@ -26,3 +26,7 @@ dist-ssr
 
 # graphify output (rebuild with /graphify)
 graphify-out/
+
+# Environment files (server/.env.example is committed)
+.env
+server/.env

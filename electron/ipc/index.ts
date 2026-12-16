@@ -23,6 +23,7 @@ import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
 import { assignRoleToUser, listPermissions, listRoles } from '../services/rbac-service'
 import { createPosSale } from '../services/pos-sales-service'
+import { connectSync, disconnectSync, getSyncStatus, scheduleSyncSoon } from '../services/sync-service'
 import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
 import { sqliteAdapter } from '../services/database-adapter'
 import { getSettings, updateSettings } from '../services/settings-service'
@@ -264,7 +265,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('pos:createSale', (_event, token: unknown, input: unknown) =>
     handleIpc(() => {
       const actor = requirePermission(token, 'pos.access')
-      return createPosSale(input, actor)
+      const sale = createPosSale(input, actor)
+      scheduleSyncSoon()
+      return sale
     }),
   )
 
@@ -1052,6 +1055,22 @@ export function registerIpcHandlers(): void {
   // Helper function for PickMe Food webhook signature verification.
   // PickMe is not wired to a webhook handler yet; when it is, reuse
   // verifyUberEatsWebhookSignature with PICKME_WEBHOOK_SECRET.
+
+  ipcMain.handle('sync:status', () => handleIpc(() => getSyncStatus()))
+
+  ipcMain.handle('sync:connect', (_event, token: unknown, input: unknown) =>
+    handleIpcAsync(async () => {
+      const actor = requirePermission(token, 'settings.manage')
+      return connectSync(input, actor)
+    }),
+  )
+
+  ipcMain.handle('sync:disconnect', (_event, token: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'settings.manage')
+      return disconnectSync(actor)
+    }),
+  )
 
   registerTablesIpcHandlers()
 }

@@ -13,6 +13,18 @@ import type {
 
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
 
+interface SyncStatus {
+  connected: boolean
+  serverUrl: string | null
+  branchCode: string | null
+  branchName: string | null
+  lastSuccessAt: string | null
+  lastError: string | null
+  pendingCount: number
+  lastPushAttemptAt: string | null
+  syncing: boolean
+}
+
 interface AuthIdentity {
   userId: number
   username: string
@@ -276,6 +288,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pos: {
     createSale: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
       ipcRenderer.invoke('pos:createSale', token, input),
+  },
+
+  sync: {
+    status: (): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:status'),
+    connect: (
+      token: string,
+      input: { serverUrl: string; code: string },
+    ): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:connect', token, input),
+    disconnect: (token: string): Promise<IpcResult<SyncStatus>> =>
+      ipcRenderer.invoke('sync:disconnect', token),
   },
 
   printer: {

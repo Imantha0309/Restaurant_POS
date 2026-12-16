@@ -10,6 +10,7 @@ import { SignInDialog } from './components/SignInDialog'
 import { TopNavigation } from './components/TopNavigation'
 import { useAppSettings } from './hooks/useAppSettings'
 import { useDeviceStatus } from './hooks/useDeviceStatus'
+import { useSyncStatus } from './hooks/useSyncStatus'
 import {
   getVisibleNavigation,
   pathForView,
@@ -69,6 +70,7 @@ export function AppShell() {
   const { isEnabled } = useFeatureFlags(token)
   const { settings, applySettings } = useAppSettings(token)
   const devices = useDeviceStatus(settings)
+  const sync = useSyncStatus(token)
   const location = useLocation()
   const routerNavigate = useNavigate()
 
@@ -207,6 +209,11 @@ export function AppShell() {
           identity={identity}
           settings={settings}
           devices={devices}
+          sync={sync.status}
+          stale={sync.stale}
+          syncLabel={sync.syncLabel}
+          lastSyncLabel={sync.lastSyncLabel}
+          onRefreshSync={sync.refresh}
           multiBranchEnabled={effectiveIsEnabled('multi_branch')}
           onLogout={() => void logout()}
           onSignIn={() => setSignInOpen(true)}
