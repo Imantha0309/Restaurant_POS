@@ -381,6 +381,267 @@
   color: var(--text-faint);
 }
 
+/* ===== Manage Menu Table — Professional UI/UX ===== */
+.products-manage-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.products-manage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.products-manage-table th {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt, var(--bg));
+  color: var(--text-muted);
+  font-size: 0.725rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.products-manage-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--row-divider, var(--border));
+  vertical-align: middle;
+  min-width: 0;
+}
+
+.products-manage-table tr {
+  transition: background-color 0.15s ease;
+}
+
+.products-manage-table tr:last-child td {
+  border-bottom: none;
+}
+
+.products-manage-table tr:hover {
+  background: var(--row-hover, var(--surface-alt));
+}
+
+/* Item cell — image + name */
+.products-manage-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.products-manage-item img {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, var(--bg));
+  flex-shrink: 0;
+}
+
+.products-manage-item-image-fallback {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, var(--bg));
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.products-manage-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.products-manage-item-name {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.products-manage-item-code {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Origin badge */
+.products-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.products-origin-local {
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.products-origin-headoffice {
+  background: rgba(99, 102, 241, 0.1);
+  color: #6366f1;
+  border: 1px solid rgba(99, 102, 241, 0.2);
+}
+
+/* Price cells */
+.products-manage-price {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.products-manage-price-override {
+  min-width: 110px;
+}
+
+/* Status badge */
+.products-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.725rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.products-status-available {
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.2);
+}
+
+.products-status-sold-out {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.2);
+}
+
+.products-status-archived {
+  background: rgba(156, 163, 175, 0.1);
+  color: #9ca3af;
+  border: 1px solid rgba(156, 163, 175, 0.2);
+}
+
+/* Action buttons */
+.products-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.products-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt, var(--bg));
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.products-action-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft, rgba(99, 102, 241, 0.08));
+}
+
+.products-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.products-action-btn.products-action-sold-out:hover:not(:disabled) {
+  border-color: var(--danger, #dc2626);
+  color: var(--danger, #dc2626);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.products-action-btn.products-action-archive:hover:not(:disabled) {
+  border-color: var(--danger, #dc2626);
+  color: var(--danger, #dc2626);
+  background: rgba(220, 38, 38, 0.08);
+}
+
+.products-action-btn.products-action-restore:hover:not(:disabled) {
+  border-color: var(--success, #10b981);
+  color: var(--success, #10b981);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.products-action-btn svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+/* Mobile responsive for manage table */
+@media (max-width: 900px) {
+  .products-manage-table th,
+  .products-manage-table td {
+    padding: 8px 12px;
+    font-size: 0.8rem;
+  }
+
+  .products-manage-item img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .products-manage-item-name {
+    font-size: 0.8rem;
+  }
+
+  .products-status-badge {
+    padding: 3px 8px;
+    font-size: 0.675rem;
+  }
+
+  .products-action-btn {
+    padding: 5px 9px;
+    font-size: 0.7rem;
+  }
+
+  .products-action-btn svg {
+    width: 11px;
+    height: 11px;
+  }
+}
+
 /* Sold out product card styling */
 .product-card.is-sold-out {
   opacity: 0.6;

@@ -245,16 +245,30 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
                       <tr key={product.id}>
                         <td>
                           <span className="products-manage-item">
-                            {product.image ? <img src={resolveMenuImage(product.image)} alt="" /> : null}
-                            <span>
-                              <strong>{product.name}</strong>
-                              <small>{product.code}</small>
+                            {product.image ? <img src={resolveMenuImage(product.image)} alt="" /> : (
+                              <div className="products-manage-item-image-fallback">
+                                <AppIcon name="food" size={16} />
+                              </div>
+                            )}
+                            <span className="products-manage-item-text">
+                              <span className="products-manage-item-name">{product.name}</span>
+                              <span className="products-manage-item-code">{product.code}</span>
                             </span>
                           </span>
                         </td>
-                        <td>{product.origin === 'local' ? 'Branch' : 'Head office'}</td>
-                        <td>{product.basePrice.toFixed(2)}</td>
                         <td>
+                          <span className={`products-origin-badge ${
+                            product.origin === 'local'
+                              ? 'products-origin-local'
+                              : 'products-origin-headoffice'
+                          }`}>
+                            {product.origin === 'local' ? 'Branch' : 'Head office'}
+                          </span>
+                        </td>
+                        <td className="products-manage-price">
+                          {product.basePrice.toFixed(2)}
+                        </td>
+                        <td className="products-manage-price products-manage-price-override">
                           <PriceOverrideControl
                             key={`${product.id}-${product.priceOverride ?? 'base'}`}
                             product={product}
@@ -263,33 +277,47 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
                           />
                         </td>
                         <td>
-                          {product.isArchived ? 'Archived' : product.isSoldOut ? 'Sold out' : 'Available'}
+                          <span className={`products-status-badge ${
+                            product.isArchived
+                              ? 'products-status-archived'
+                              : product.isSoldOut
+                                ? 'products-status-sold-out'
+                                : 'products-status-available'
+                          }`}>
+                            {product.isArchived ? 'Archived' : product.isSoldOut ? 'Sold out' : 'Available'}
+                          </span>
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="products-mini-btn"
-                            disabled={!token || !canSoldOut}
-                            title={!canSoldOut ? 'Controlled by head office' : undefined}
-                            onClick={() =>
-                              void runAction(() => setSoldOut(product.id, !product.isSoldOut))
-                            }
-                          >
-                            {product.isSoldOut ? 'Available' : 'Sold out'}
-                          </button>
-                          {product.origin === 'local' ? (
+                          <div className="products-actions">
                             <button
                               type="button"
-                              className="products-mini-btn"
-                              disabled={!token || !canEditLocal}
-                              title={!canEditLocal ? 'Controlled by head office' : undefined}
+                              className={`products-action-btn products-action-sold-out`}
+                              disabled={!token || !canSoldOut}
+                              title={!canSoldOut ? 'Controlled by head office' : undefined}
                               onClick={() =>
-                                void runAction(() => archiveProduct(product.id, !product.isArchived))
+                                void runAction(() => setSoldOut(product.id, !product.isSoldOut))
                               }
                             >
-                              {product.isArchived ? 'Restore' : 'Archive'}
+                              {product.isSoldOut ? 'Available' : 'Sold out'}
                             </button>
-                          ) : null}
+                            {product.origin === 'local' ? (
+                              <button
+                                type="button"
+                                className={`products-action-btn ${
+                                  product.isArchived
+                                    ? 'products-action-restore'
+                                    : 'products-action-archive'
+                                }`}
+                                disabled={!token || !canEditLocal}
+                                title={!canEditLocal ? 'Controlled by head office' : undefined}
+                                onClick={() =>
+                                  void runAction(() => archiveProduct(product.id, !product.isArchived))
+                                }
+                              >
+                                {product.isArchived ? 'Restore' : 'Archive'}
+                              </button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
                     ))}
