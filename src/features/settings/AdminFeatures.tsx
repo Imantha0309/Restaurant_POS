@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { usePolicies } from '../../hooks/usePolicies'
 import { getElectronApi, unwrap } from '../../services/ipc'
 import type { FeatureDefinition } from '../../types/electron-api'
 
@@ -9,6 +10,8 @@ interface AdminFeaturesProps {
 }
 
 export function AdminFeatures({ token, canManage }: AdminFeaturesProps) {
+  const { policies } = usePolicies(token)
+  const lockedByHeadOffice = policies.find((policy) => policy.key === 'features.manageLocal')?.enabled === false
   const [features, setFeatures] = useState<FeatureDefinition[] | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -71,6 +74,7 @@ export function AdminFeatures({ token, canManage }: AdminFeaturesProps) {
         <p>
           Optional modules can be switched off per install. Core modules and modules that another
           enabled module depends on stay locked.
+          {lockedByHeadOffice ? ' Controlled by head office.' : ''}
         </p>
       </div>
       <div className="settings-admin">
@@ -95,6 +99,7 @@ export function AdminFeatures({ token, canManage }: AdminFeaturesProps) {
                   const dependants = blockedBy(feature)
                   const locked =
                     !canManage ||
+                    lockedByHeadOffice ||
                     busyKey === feature.key ||
                     feature.classification === 'CORE' ||
                     (feature.enabled && dependants.length > 0) ||
@@ -116,6 +121,9 @@ export function AdminFeatures({ token, canManage }: AdminFeaturesProps) {
                           aria-label={`${feature.name} enabled`}
                           onChange={(e) => void toggle(feature, e.target.checked)}
                         />
+                        {locked && lockedByHeadOffice ? (
+                          <span className="settings-field-desc">Controlled by head office</span>
+                        ) : null}
                         {locked && !canManage ? (
                           <span className="settings-field-desc">Needs features.manage</span>
                         ) : null}

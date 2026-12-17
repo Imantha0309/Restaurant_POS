@@ -4,6 +4,7 @@ import { AppError } from './error-handling'
 import { computeBillingTotals, totalsMatch } from './billing-service'
 import { toCents } from './money'
 import { nextReceiptNo } from './numbering'
+import { findProductForSale } from './products-service'
 import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
 
 export interface PosSaleRecord {
@@ -107,6 +108,24 @@ export function createPosSale(inputRaw: unknown, actor: ActorContext): PosSaleRe
     if (quantity <= 0) throw new AppError('VALIDATION_ERROR', 'Line quantity must be greater than zero.')
     const modifiers = Array.isArray(line.modifiers) ? line.modifiers.filter((m): m is string => typeof m === 'string' && m.trim().length > 0) : []
     const productId = typeof line.productId === 'string' && line.productId.trim() ? line.productId.trim() : null
+    if (productId) {
+      const product = findProductForSale(productId)
+      if (!product) {
+        throw new AppError('NOT_FOUND', 'A menu item in this sale no longer exists.')
+      }
+      if (product.isArchived || product.isSoldOut) {
+        throw new AppError(
+          'PRODUCT_UNAVAILABLE',
+          `"${product.name}" is not available for sale right now.`,
+        )
+      }
+      if (toCents(unitPrice) !== product.priceCents) {
+        throw new AppError(
+          'PRICE_CHANGED',
+          `The price of "${product.name}" has changed. Please review the bill.`,
+        )
+      }
+    }
     return {
       productId,
       name,

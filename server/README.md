@@ -1,4 +1,4 @@
-﻿# LankaServe RMS Sync Server (Phase 2.1-2.3)
+﻿# LankaServe RMS Sync Server and Head Office Admin (Phase 2.1-3)
 
 Node + TypeScript + Fastify + Postgres. Receives branch sync batches and stores them in cloud Postgres. **Not deployed automatically** - senior review required before production use.
 
@@ -52,6 +52,38 @@ npm run branch:create -- BR1 "Main Branch"
 ```
 
 Prints a one-time `connectCode` once. Only its hash is stored.
+
+## Web admin (`/admin`)
+
+The same server also serves the React + Vite head-office website from `admin/dist`
+(or from `ADMIN_DIST` when set). Locally:
+
+```bash
+# from the repository root
+npm run admin:install
+npm run admin:build
+# then run the server (server/): npm run dev
+# open http://localhost:3000/admin
+```
+
+In Docker the admin app is built and served automatically at `https://<DOMAIN>/admin`.
+
+Create the first owner/admin account with the command-line script (prints only the new account, never the password):
+
+```bash
+cd server
+npm run owner:create -- owner "<strong-password>" "Owner Name"
+# in Docker:
+# docker compose exec api node dist/scripts/create-owner.js owner "<strong-password>" "Owner Name"
+```
+
+Security notes:
+
+- Passwords use `scrypt` with the same 64-byte key and 16-byte hex salt settings as the desktop app.
+- Sessions use a random token in an `HttpOnly; Secure; SameSite=Strict` cookie; only its SHA-256 hash is stored.
+- Sign-in is limited to 5 failed attempts per username per 15 minutes.
+- Every admin endpoint validates the session server-side; every change is written to `admin_audit_logs`.
+- The branch sync token is resolved server-side; passing another branch's `branch`/`branchId` on pull returns `403`.
 
 ## Revoke a token
 

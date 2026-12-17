@@ -1,6 +1,7 @@
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
+import { assertPolicy, isBranchConnected, isPolicyEnabled } from './policy-service'
 import {
   requirePermission as requireContextPermission,
   type ActorContext,
@@ -31,6 +32,34 @@ export const DEFAULT_SETTINGS: SettingsMap = {
 }
 
 const ALLOWED = new Set(Object.keys(DEFAULT_SETTINGS))
+
+/** Tax, service charge and rounding are owned by head office unless allowed. */
+export const BILLING_RATE_KEYS = new Set([
+  'billing.taxEnabled',
+  'billing.taxRate',
+  'billing.serviceChargeEnabled',
+  'billing.serviceChargeRate',
+  'billing.cashRounding',
+])
+
+export function getHeadOfficeSettings(): SettingsMap {
+  const result: SettingsMap = {}
+  try {
+    const rows = sqliteAdapter.query<{ key: string; value_json: string }>(
+      'SELECT key, value_json FROM head_office_settings',
+    )
+    for (const row of rows) {
+      try {
+        result[row.key] = JSON.parse(row.value_json) as unknown
+      } catch {
+        // Ignore a corrupt pulled value.
+      }
+    }
+  } catch {
+    // Table exists after migration 021.
+  }
+  return result
+}
 
 function validate(key: string, value: unknown): void {
   switch (key) {
@@ -113,6 +142,17 @@ export function getSettings(): SettingsMap {
       // Keep the default when a stored value is corrupt.
     }
   }
+
+  // Head-office rates return when the branch override switch is off. Local
+  // values stay in `settings`, so turning the switch back on restores them.
+  if (isBranchConnected() && !isPolicyEnabled('billing.overrideRates')) {
+    const headOffice = getHeadOfficeSettings()
+    for (const key of BILLING_RATE_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(headOffice, key)) {
+        result[key] = headOffice[key]
+      }
+    }
+  }
   return result
 }
 
@@ -133,6 +173,10 @@ export function updateSettings(
     }
     validate(key, value)
     applied[key] = value
+  }
+
+  if (Object.keys(applied).some((key) => BILLING_RATE_KEYS.has(key))) {
+    assertPolicy('billing.overrideRates')
   }
 
   sqliteAdapter.transaction(() => {

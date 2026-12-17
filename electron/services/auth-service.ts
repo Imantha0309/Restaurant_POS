@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
+import { assertPolicy } from './policy-service'
 import {
   getPermissionsForUser,
   getRolesForUser,
@@ -35,6 +36,10 @@ interface UserRow {
   password_hash: string
   password_salt: string
   is_active: number
+  origin?: string
+  origin_branch_uid?: string
+  rename_required?: number
+  pending_username?: string | null
 }
 
 interface SessionRow {
@@ -56,6 +61,33 @@ export interface PublicUser {
   fullName: string
   roles: string[]
   isActive: boolean
+  origin?: 'branch' | 'head_office'
+  renameRequired?: boolean
+  pendingUsername?: string | null
+}
+
+function toPublicUser(user: UserRow): PublicUser {
+  return {
+    id: user.id,
+    username: user.username,
+    fullName: user.full_name,
+    roles: getRolesForUser(user.id),
+    isActive: user.is_active === 1,
+    origin: user.origin === 'head_office' ? 'head_office' : 'branch',
+    renameRequired: user.rename_required === 1,
+    pendingUsername: user.pending_username ?? null,
+  }
+}
+
+function currentBranchId(): string {
+  try {
+    const row = sqliteAdapter.queryOne<{ branch_id: string | null }>(
+      'SELECT branch_id FROM sync_connection WHERE id = 1',
+    )
+    return row?.branch_id || 'local'
+  } catch {
+    return 'local'
+  }
 }
 
 function hashToken(token: string): string {
@@ -159,6 +191,10 @@ export function setupOwner(input: {
       created.lastInsertRowid,
       ownerRole.id,
     ])
+    sqliteAdapter.execute(
+      `UPDATE users SET role_keys_json = '["owner"]', updated_at = datetime('now') WHERE id = ?`,
+      [created.lastInsertRowid],
+    )
     return created.lastInsertRowid
   })
 
@@ -264,15 +300,7 @@ export function requirePermission(token: unknown, permission: string): AuthIdent
 }
 
 export function listUsers(): PublicUser[] {
-  return sqliteAdapter
-    .query<UserRow>('SELECT * FROM users ORDER BY id')
-    .map((user) => ({
-      id: user.id,
-      username: user.username,
-      fullName: user.full_name,
-      roles: getRolesForUser(user.id),
-      isActive: user.is_active === 1,
-    }))
+  return sqliteAdapter.query<UserRow>('SELECT * FROM users ORDER BY id').map(toPublicUser)
 }
 
 export function createUser(
@@ -285,6 +313,7 @@ export function createUser(
   actor: ActorContext,
 ): PublicUser {
   requireContextPermission(actor, 'users.manage')
+  assertPolicy('staff.manageLocal')
   const { username, password } = validateCredentials(input.username, input.password)
   if (
     typeof input.fullName !== 'string' ||
@@ -304,6 +333,12 @@ export function createUser(
     }
     return key
   })
+  if (roleKeys.includes('owner') || roleKeys.includes('system_admin')) {
+    throw new AppError(
+      'FORBIDDEN',
+      'A branch cannot create an owner or system administrator account.',
+    )
+  }
 
   const newUserId = sqliteAdapter.transaction(() => {
     const duplicate = sqliteAdapter.queryOne<{ id: number }>(
@@ -316,9 +351,11 @@ export function createUser(
 
     const { hash, salt } = hashPassword(password)
     const created = sqliteAdapter.execute(
-      `INSERT INTO users (username, full_name, password_hash, password_salt, is_active)
-       VALUES (?, ?, ?, ?, 1)`,
-      [username, fullName, hash, salt],
+      `INSERT INTO users
+         (username, full_name, password_hash, password_salt, is_active, origin,
+          origin_branch_uid, role_keys_json)
+       VALUES (?, ?, ?, ?, 1, 'branch', ?, ?)`,
+      [username, fullName, hash, salt, currentBranchId(), JSON.stringify(roleKeys)],
     )
     const userId = created.lastInsertRowid
     for (const roleKey of roleKeys) {
@@ -345,20 +382,18 @@ export function createUser(
     after: { username: user.username, fullName: user.full_name, roles: roleKeys },
   })
   return {
-    id: user.id,
-    username: user.username,
-    fullName: user.full_name,
+    ...toPublicUser(user),
     roles: roleKeys,
-    isActive: user.is_active === 1,
   }
 }
 
 export function setUserActive(
   userId: number,
   isActive: boolean,
-  actor: AuthIdentity,
+  actor: ActorContext,
 ): PublicUser {
   requireContextPermission(actor, 'users.manage')
+  assertPolicy('staff.manageLocal')
   if (!Number.isInteger(userId)) {
     throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
   }
@@ -366,10 +401,23 @@ export function setUserActive(
   if (!before) {
     throw new AppError('NOT_FOUND', 'User not found.')
   }
+  if (before.origin === 'head_office') {
+    throw new AppError(
+      'FORBIDDEN',
+      'Head office accounts cannot be changed at a branch. Contact head office.',
+    )
+  }
   sqliteAdapter.execute(
     `UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?`,
     [isActive ? 1 : 0, userId],
   )
+  if (!isActive) {
+    sqliteAdapter.execute(
+      `UPDATE user_sessions SET revoked_at = datetime('now')
+        WHERE user_id = ? AND revoked_at IS NULL`,
+      [userId],
+    )
+  }
   recordAudit({
     userId: actor.userId,
     action: isActive ? 'user.activated' : 'user.deactivated',
@@ -379,9 +427,7 @@ export function setUserActive(
     after: { isActive },
   })
   return {
-    id: before.id,
-    username: before.username,
-    fullName: before.full_name,
+    ...toPublicUser({ ...before, is_active: isActive ? 1 : 0 }),
     roles: getRolesForUser(before.id),
     isActive,
   }

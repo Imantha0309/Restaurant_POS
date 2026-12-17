@@ -1,6 +1,7 @@
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
+import { assertPolicy } from './policy-service'
 
 export const ROLE_KEYS = [
   'owner',
@@ -100,16 +101,26 @@ export function requirePermission(context: PermissionContext, permission: string
 
 export function assignRoleToUser(userId: number, roleKey: string, actor: ActorContext): void {
   requirePermission(actor, 'roles.manage')
+  assertPolicy('staff.manageLocal')
   if (!Number.isInteger(userId)) {
     throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
   }
   if (!ROLE_KEYS.includes(roleKey as RoleKey)) {
     throw new AppError('VALIDATION_ERROR', 'Unknown role.')
   }
+  if (roleKey === 'owner' || roleKey === 'system_admin') {
+    throw new AppError('FORBIDDEN', 'A branch cannot grant the owner or system administrator role.')
+  }
   sqliteAdapter.transaction(() => {
-    const user = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM users WHERE id = ?', [userId])
+    const user = sqliteAdapter.queryOne<{ id: number; origin?: string }>(
+      'SELECT id, origin FROM users WHERE id = ?',
+      [userId],
+    )
     if (!user) {
       throw new AppError('NOT_FOUND', 'User was not found.')
+    }
+    if (user.origin === 'head_office') {
+      throw new AppError('FORBIDDEN', 'Head office accounts cannot be changed at a branch.')
     }
     const role = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM roles WHERE key = ?', [
       roleKey,
@@ -120,6 +131,11 @@ export function assignRoleToUser(userId: number, roleKey: string, actor: ActorCo
     sqliteAdapter.execute(
       'INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)',
       [userId, role.id],
+    )
+    const keys = getRolesForUser(userId)
+    sqliteAdapter.execute(
+      `UPDATE users SET role_keys_json = ?, updated_at = datetime('now') WHERE id = ?`,
+      [JSON.stringify(keys), userId],
     )
   })
   recordAudit({

@@ -1,19 +1,30 @@
 ﻿FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm install
-COPY tsconfig.json ./
-COPY src ./src
-COPY migrations ./migrations
-COPY scripts ./scripts
-RUN npm run build
+
+COPY server/package.json ./server/
+RUN cd server && npm install
+
+COPY admin/package.json ./admin/
+RUN cd admin && npm install
+
+COPY server/tsconfig.json ./server/
+COPY server/src ./server/src
+COPY server/migrations ./server/migrations
+COPY server/scripts ./server/scripts
+RUN cd server && npm run build
+
+COPY admin/index.html admin/tsconfig.json admin/vite.config.ts ./admin/
+COPY admin/src ./admin/src
+RUN cd admin && npm run build
 
 FROM node:22-alpine
-WORKDIR /app
+WORKDIR /app/server
 ENV NODE_ENV=production
-COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/migrations ./dist/migrations
+ENV ADMIN_DIST=/app/admin/dist
+COPY --from=build /app/server/package.json ./
+COPY --from=build /app/server/node_modules ./node_modules
+COPY --from=build /app/server/dist ./dist
+COPY --from=build /app/server/migrations ./dist/migrations
+COPY --from=build /app/admin/dist /app/admin/dist
 EXPOSE 3000
 CMD ["node", "dist/src/index.js"]

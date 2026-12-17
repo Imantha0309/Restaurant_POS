@@ -1,16 +1,13 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 
-import { CATEGORIES } from '../pos/data/sampleData'
-import type { CategoryKey } from '../pos/types'
 import type { NewMenuItemInput } from '../pos/hooks/useProductCatalog'
 
 interface AddMenuItemDialogProps {
   open: boolean
+  categories: Array<{ key: string; name: string }>
   onClose: () => void
-  onAdd: (input: NewMenuItemInput) => void
+  onAdd: (input: NewMenuItemInput) => Promise<unknown> | unknown
 }
-
-const CATEGORY_OPTIONS = CATEGORIES.filter((c) => c.key !== 'all')
 
 const INITIAL_FORM = {
   name: '',
@@ -18,13 +15,14 @@ const INITIAL_FORM = {
   description: '',
   price: '',
   image: '',
-  category: 'hot-dishes' as CategoryKey,
+  category: 'hot-dishes',
   badge: '',
 }
 
-export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogProps) {
+export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuItemDialogProps) {
   const [form, setForm] = useState(INITIAL_FORM)
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   if (!open) return null
@@ -55,7 +53,7 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
     reader.readAsDataURL(file)
   }
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
     const name = form.name.trim()
@@ -69,14 +67,15 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
       return
     }
 
+    setSaving(true)
     try {
-      onAdd({
+      await onAdd({
         name,
         code: form.code.trim(),
         description: form.description.trim(),
         price,
         image: form.image.trim(),
-        category: form.category,
+        category: form.category as NewMenuItemInput['category'],
         badge: form.badge.trim() || undefined,
       })
       setForm(INITIAL_FORM)
@@ -84,6 +83,8 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
       onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to add menu item.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -105,7 +106,7 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
           </button>
         </header>
 
-        <form onSubmit={submit}>
+        <form onSubmit={(event) => void submit(event)}>
           <div className="pos-dialog-body add-menu-form">
             <div className="add-menu-form-grid">
               <label className="add-menu-field">
@@ -121,8 +122,8 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
               <label className="add-menu-field">
                 <span>Category *</span>
                 <select value={form.category} onChange={(e) => update('category', e.target.value)}>
-                  {CATEGORY_OPTIONS.map((cat) => (
-                    <option key={cat.key} value={cat.key}>{cat.label}</option>
+                  {categories.map((cat) => (
+                    <option key={cat.key} value={cat.key}>{cat.name}</option>
                   ))}
                 </select>
               </label>
@@ -169,8 +170,10 @@ export function AddMenuItemDialog({ open, onClose, onAdd }: AddMenuItemDialogPro
           </div>
 
           <footer className="pos-dialog-footer">
-            <button type="button" className="pos-dialog-btn" onClick={close}>Cancel</button>
-            <button type="submit" className="pos-dialog-btn primary">Add Item</button>
+            <button type="button" className="pos-dialog-btn" onClick={close} disabled={saving}>Cancel</button>
+            <button type="submit" className="pos-dialog-btn primary" disabled={saving}>
+              {saving ? 'Adding...' : 'Add Item'}
+            </button>
           </footer>
         </form>
       </div>

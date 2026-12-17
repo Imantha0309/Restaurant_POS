@@ -1,26 +1,101 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
-import { CATEGORIES, FILTER_CHIPS } from '../pos/data/sampleData'
+import { FILTER_CHIPS } from '../pos/data/sampleData'
 import { filterProducts } from '../pos/filterProducts'
+import { resolveMenuImage } from '../pos/menuImages'
 import { usePosUi } from '../pos/hooks/usePosUi'
 import { useProductCatalog } from '../pos/hooks/useProductCatalog'
 import { FilterRail } from '../pos/components/FilterRail'
 import { MenuSearch } from '../pos/components/MenuSearch'
 import { ProductGrid } from '../pos/components/ProductGrid'
+import type { CategoryKey, CategoryOption } from '../pos/types'
+import type { MenuProduct } from '../../types/electron-api'
 import { AddMenuItemDialog } from './AddMenuItemDialog'
 import './ProductsPage.css'
 
-export function ProductsPage() {
+interface ProductsPageProps {
+  token?: string | null
+}
+
+function PriceOverrideControl({
+  product,
+  disabled,
+  onSave,
+}: {
+  product: MenuProduct
+  disabled: boolean
+  onSave: (id: number, price: number | null) => Promise<unknown>
+}) {
+  const [value, setValue] = useState(product.priceOverride === null ? '' : String(product.priceOverride))
+  const [saving, setSaving] = useState(false)
+
+  return (
+    <span className="products-price-override">
+      <input
+        type="number"
+        min="0"
+        step="0.01"
+        value={value}
+        placeholder={String(product.basePrice)}
+        disabled={disabled || saving}
+        aria-label={`Branch price for ${product.name}`}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <button
+        type="button"
+        className="products-mini-btn"
+        disabled={disabled || saving}
+        onClick={() => {
+          const price = value.trim() === '' ? null : Number(value)
+          if (price !== null && (!Number.isFinite(price) || price <= 0)) return
+          setSaving(true)
+          void Promise.resolve(onSave(product.id, price)).finally(() => setSaving(false))
+        }}
+      >
+        Save
+      </button>
+    </span>
+  )
+}
+
+export function ProductsPage({ token = null }: ProductsPageProps) {
   const navigate = useNavigate()
   const ui = usePosUi()
   const searchRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  const { products, addProduct } = useProductCatalog()
+  const {
+    products,
+    menuProducts,
+    categories,
+    loading,
+    error,
+    policyEnabled,
+    addProduct,
+    archiveProduct,
+    setSoldOut,
+    setPriceOverride,
+  } = useProductCatalog(token)
   const [addOpen, setAddOpen] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [showScrollTop, setShowScrollTop] = useState(false)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [isScrollable, setIsScrollable] = useState(false)
+
+  const canAddLocal = policyEnabled('menu.addLocalItems')
+  const canEditLocal = policyEnabled('menu.editLocalItems')
+  const canSoldOut = policyEnabled('menu.markSoldOut')
+  const canOverride = policyEnabled('menu.overridePrices')
+
+  const categoryOptions = useMemo<CategoryOption[]>(
+    () => [
+      { key: 'all', label: 'All Dishes' },
+      ...categories
+        .filter((category) => !category.isArchived)
+        .map((category) => ({ key: category.key as CategoryKey, label: category.name })),
+    ],
+    [categories],
+  )
 
   const filteredProducts = useMemo(
     () => filterProducts(products, { search: ui.search, category: ui.category, activeChip: ui.activeChip }),
@@ -57,6 +132,17 @@ export function ProductsPage() {
     }
   }, [filteredProducts.length])
 
+  const runAction = async (work: () => Promise<unknown>) => {
+    setActionError(null)
+    try {
+      await work()
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Unable to update the menu item.')
+    }
+  }
+
+  const canAdd = Boolean(token) && canAddLocal
+
   return (
     <div className="products-page">
       <div className="products-header">
@@ -65,7 +151,19 @@ export function ProductsPage() {
           <p>Browse, filter, and manage the menu catalog with a clean POS-ready layout.</p>
         </div>
         <div className="products-header-actions">
-          <button type="button" className="products-add-btn" onClick={() => setAddOpen(true)}>
+          <button
+            type="button"
+            className="products-add-btn"
+            onClick={() => setAddOpen(true)}
+            disabled={!canAdd}
+            title={
+              !token
+                ? 'Sign in to add a menu item'
+                : !canAddLocal
+                  ? 'Controlled by head office'
+                  : 'Add a branch-local menu item'
+            }
+          >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -75,10 +173,16 @@ export function ProductsPage() {
         </div>
       </div>
 
+      {!canAddLocal ? (
+        <div className="products-policy-note" role="status">Controlled by head office</div>
+      ) : null}
+      {error ? <div className="products-policy-note" role="alert">{error}</div> : null}
+      {actionError ? <div className="products-policy-note" role="alert">{actionError}</div> : null}
+
       <div className="products-body">
         <div className="products-controls">
           <FilterRail
-            categories={CATEGORIES}
+            categories={categoryOptions}
             activeCategory={ui.category}
             onCategoryChange={ui.setCategory}
             chips={FILTER_CHIPS}
@@ -116,6 +220,83 @@ export function ProductsPage() {
               navigate('/pos')
             }}
           />
+
+          {!loading && menuProducts.length > 0 ? (
+            <section className="products-manage" aria-label="Menu management">
+              <h2>Manage menu</h2>
+              {!canSoldOut || !canOverride || !canEditLocal ? (
+                <p className="products-policy-note">Controlled by head office</p>
+              ) : null}
+              <div className="products-manage-table-wrap">
+                <table className="products-manage-table">
+                  <thead>
+                    <tr>
+                      <th>Item</th>
+                      <th>Origin</th>
+                      <th>Base price</th>
+                      <th>Branch price</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {menuProducts.map((product) => (
+                      <tr key={product.id}>
+                        <td>
+                          <span className="products-manage-item">
+                            {product.image ? <img src={resolveMenuImage(product.image)} alt="" /> : null}
+                            <span>
+                              <strong>{product.name}</strong>
+                              <small>{product.code}</small>
+                            </span>
+                          </span>
+                        </td>
+                        <td>{product.origin === 'local' ? 'Branch' : 'Head office'}</td>
+                        <td>{product.basePrice.toFixed(2)}</td>
+                        <td>
+                          <PriceOverrideControl
+                            key={`${product.id}-${product.priceOverride ?? 'base'}`}
+                            product={product}
+                            disabled={!token || !canOverride}
+                            onSave={(id, price) => runAction(() => setPriceOverride(id, price))}
+                          />
+                        </td>
+                        <td>
+                          {product.isArchived ? 'Archived' : product.isSoldOut ? 'Sold out' : 'Available'}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="products-mini-btn"
+                            disabled={!token || !canSoldOut}
+                            title={!canSoldOut ? 'Controlled by head office' : undefined}
+                            onClick={() =>
+                              void runAction(() => setSoldOut(product.id, !product.isSoldOut))
+                            }
+                          >
+                            {product.isSoldOut ? 'Available' : 'Sold out'}
+                          </button>
+                          {product.origin === 'local' ? (
+                            <button
+                              type="button"
+                              className="products-mini-btn"
+                              disabled={!token || !canEditLocal}
+                              title={!canEditLocal ? 'Controlled by head office' : undefined}
+                              onClick={() =>
+                                void runAction(() => archiveProduct(product.id, !product.isArchived))
+                              }
+                            >
+                              {product.isArchived ? 'Restore' : 'Archive'}
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
         </div>
       </div>
 
@@ -150,6 +331,7 @@ export function ProductsPage() {
 
       <AddMenuItemDialog
         open={addOpen}
+        categories={categories.filter((category) => !category.isArchived).map((category) => ({ key: category.key, name: category.name }))}
         onClose={() => setAddOpen(false)}
         onAdd={addProduct}
       />

@@ -1,0 +1,906 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { app } from 'electron'
+
+import { recordAudit } from './audit-service'
+import { sqliteAdapter } from './database-adapter'
+import { AppError } from './error-handling'
+import { toCents, toRupees } from './money'
+import { assertPolicy, isPolicyEnabled } from './policy-service'
+import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
+
+export interface ProductCategoryRecord {
+  id: number
+  uid: string | null
+  key: string
+  name: string
+  description: string | null
+  sortOrder: number
+  isArchived: boolean
+  origin: 'head_office' | 'local'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductRecord {
+  id: number
+  uid: string
+  sku: string
+  code: string
+  name: string
+  description: string
+  categoryId: number
+  categoryKey: string
+  categoryLabel: string
+  price: number
+  basePrice: number
+  effectivePrice: number
+  priceOverride: number | null
+  costPrice: number
+  image: string
+  imageRef: string | null
+  badge: string | null
+  tags: string[]
+  modifiers: string[]
+  isAvailable: boolean
+  isSoldOut: boolean
+  stockTracked: boolean
+  stockQty: number
+  isArchived: boolean
+  origin: 'head_office' | 'local'
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ProductInput {
+  name: string
+  code: string
+  description: string
+  price: number
+  costPrice: number
+  image: string
+  categoryId: number | null
+  categoryKey: string | null
+  badge: string | null
+  tags: string[]
+  modifiers: string[]
+  isAvailable: boolean
+  sortOrder: number
+}
+
+interface CategoryRow {
+  id: number
+  uid: string | null
+  key: string
+  name: string
+  description: string | null
+  sort_order: number
+  is_archived: number
+  origin_branch_uid: string
+  created_at: string
+  updated_at: string
+}
+
+interface ProductRow {
+  id: number
+  uid: string
+  sku: string
+  name: string
+  description: string | null
+  category_id: number
+  category_key: string | null
+  category_name: string | null
+  price_cents: number
+  cost_price_cents: number
+  image_ref: string | null
+  badge: string | null
+  tags_json: string
+  modifiers_json: string
+  is_available: number
+  stock_tracked: number
+  stock_qty: number
+  is_archived: number
+  sort_order: number
+  origin_branch_uid: string
+  created_at: string
+  updated_at: string
+  state_uid: string | null
+  is_sold_out: number | null
+  price_override_cents: number | null
+}
+
+const MAX_NAME = 120
+const MAX_SKU = 40
+const MAX_DESCRIPTION = 500
+const MAX_BADGE = 40
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+
+const SELECT_CATEGORIES = `
+  SELECT id, uid, key, name, description, sort_order, is_archived, origin_branch_uid,
+         created_at, updated_at
+    FROM product_categories
+   ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC`
+
+const SELECT_PRODUCTS = `
+  SELECT p.id, p.uid, p.sku, p.name, p.description, p.category_id,
+         c.key AS category_key, c.name AS category_name,
+         p.price_cents, p.cost_price_cents, p.image_ref, p.badge, p.tags_json,
+         p.modifiers_json, p.is_available, p.stock_tracked, p.stock_qty,
+         p.is_archived, p.sort_order, p.origin_branch_uid, p.created_at, p.updated_at,
+         s.uid AS state_uid, s.is_sold_out, s.price_override_cents
+    FROM products p
+    LEFT JOIN product_categories c ON c.id = p.category_id
+    LEFT JOIN branch_product_state s ON s.product_uid = p.uid`
+
+function objectInput(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new AppError('VALIDATION_ERROR', 'Menu item details are required.')
+  }
+  return value as Record<string, unknown>
+}
+
+function requiredText(value: unknown, label: string, max: number): string {
+  if (typeof value !== 'string') {
+    throw new AppError('VALIDATION_ERROR', `${label} must be text.`)
+  }
+  const trimmed = value.trim()
+  if (!trimmed) throw new AppError('VALIDATION_ERROR', `${label} is required.`)
+  if (trimmed.length > max) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be ${max} characters or fewer.`)
+  }
+  return trimmed
+}
+
+function optionalText(value: unknown, label: string, max: number): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'string') {
+    throw new AppError('VALIDATION_ERROR', `${label} must be text.`)
+  }
+  const trimmed = value.trim()
+  if (trimmed.length > max) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be ${max} characters or fewer.`)
+  }
+  return trimmed
+}
+
+function stringList(value: unknown, label: string): string[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be a list.`)
+  }
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
+function priceIn(value: unknown, label: string, allowZero = false): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n) || n < 0 || (!allowZero && n <= 0)) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be a valid amount.`)
+  }
+  if (n > 100_000_000) {
+    throw new AppError('VALIDATION_ERROR', `${label} is too large.`)
+  }
+  return toCents(n)
+}
+
+function parseJsonStringList(value: string | null): string[] {
+  if (!value) return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function currentBranchId(): string {
+  try {
+    const row = sqliteAdapter.queryOne<{ branch_id: string | null }>(
+      'SELECT branch_id FROM sync_connection WHERE id = 1',
+    )
+    return row?.branch_id || 'local'
+  } catch {
+    return 'local'
+  }
+}
+
+export function imagesDirectory(): string {
+  try {
+    const userData = app.getPath('userData')
+    return path.join(userData, 'menu-images')
+  } catch {
+    const fallback = process.env.LANKASERVE_MENU_IMAGES || path.join(os.tmpdir(), 'lankaserve-menu-images')
+    return fallback
+  }
+}
+
+const IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+}
+
+function imageExtFromMime(mime: string): string | null {
+  switch (mime.toLowerCase()) {
+    case 'image/png':
+      return '.png'
+    case 'image/jpeg':
+    case 'image/jpg':
+      return '.jpg'
+    case 'image/webp':
+      return '.webp'
+    case 'image/gif':
+      return '.gif'
+    default:
+      return null
+  }
+}
+
+function safeKey(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) || 'image'
+}
+
+function saveDataUrlImage(dataUrl: string, key: string): string {
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl.trim())
+  if (!match) {
+    throw new AppError('VALIDATION_ERROR', 'Image data is not a valid image.')
+  }
+  const ext = imageExtFromMime(match[1])
+  if (!ext) {
+    throw new AppError('VALIDATION_ERROR', 'Image must be PNG, JPEG, WEBP or GIF.')
+  }
+  const bytes = Buffer.from(match[2], 'base64')
+  if (bytes.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'Image file is empty.')
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    throw new AppError('VALIDATION_ERROR', 'Image must be under 2MB.')
+  }
+  const dir = imagesDirectory()
+  fs.mkdirSync(dir, { recursive: true })
+  const digest = crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 10)
+  const filename = `${safeKey(key)}-${digest}${ext}`
+  const target = path.join(dir, filename)
+  if (!fs.existsSync(target)) {
+    fs.writeFileSync(target, bytes)
+  }
+  return `local:${filename}`
+}
+
+/**
+ * Saves an uploaded data URL as a file on this branch PC and returns the stored
+ * reference. URLs and legacy asset slugs are kept as they are.
+ */
+export function storeImageReference(value: unknown, key: string): string | null {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 'Image must be text.')
+  }
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('data:')) {
+    return saveDataUrlImage(trimmed, key)
+  }
+  if (trimmed.startsWith('local:')) {
+    const filename = trimmed.slice('local:'.length)
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
+      throw new AppError('VALIDATION_ERROR', 'Invalid image reference.')
+    }
+    return `local:${filename}`
+  }
+  if (trimmed.length > 2000) {
+    throw new AppError('VALIDATION_ERROR', 'Image reference is too long.')
+  }
+  return trimmed
+}
+
+export function readImageDataUrl(ref: string | null): string | null {
+  if (!ref) return null
+  if (ref.startsWith('data:')) return ref
+  if (ref.startsWith('local:')) {
+    const filename = ref.slice('local:'.length)
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return null
+    try {
+      const file = path.join(imagesDirectory(), filename)
+      if (!fs.existsSync(file)) return null
+      const ext = path.extname(filename).toLowerCase()
+      const mime = IMAGE_MIME[ext] ?? 'image/png'
+      return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`
+    } catch {
+      return null
+    }
+  }
+  return ref
+}
+
+/** Local image files are uploaded as data URLs so the cloud keeps the picture. */
+export function imageReferenceForSync(ref: string | null): string | null {
+  if (!ref) return null
+  if (ref.startsWith('local:')) return readImageDataUrl(ref)
+  return ref
+}
+
+function toCategoryRecord(row: CategoryRow): ProductCategoryRecord {
+  return {
+    id: row.id,
+    uid: row.uid,
+    key: row.key,
+    name: row.name,
+    description: row.description,
+    sortOrder: row.sort_order,
+    isArchived: row.is_archived === 1,
+    origin: row.origin_branch_uid ? 'local' : 'head_office',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function effectivePriceCents(row: ProductRow): number {
+  const canOverride = isPolicyEnabled('menu.overridePrices')
+  if (canOverride && row.price_override_cents !== null && row.price_override_cents !== undefined) {
+    return row.price_override_cents
+  }
+  return row.price_cents
+}
+
+function toProductRecord(row: ProductRow): ProductRecord {
+  const overrideCents =
+    row.price_override_cents !== null && row.price_override_cents !== undefined
+      ? row.price_override_cents
+      : null
+  return {
+    id: row.id,
+    uid: row.uid,
+    sku: row.sku,
+    code: row.sku,
+    name: row.name,
+    description: row.description ?? '',
+    categoryId: row.category_id,
+    categoryKey: row.category_key ?? 'hot-dishes',
+    categoryLabel: row.category_name ?? 'Menu',
+    price: toRupees(effectivePriceCents(row)),
+    basePrice: toRupees(row.price_cents),
+    effectivePrice: toRupees(effectivePriceCents(row)),
+    priceOverride: overrideCents === null ? null : toRupees(overrideCents),
+    costPrice: toRupees(row.cost_price_cents),
+    image: readImageDataUrl(row.image_ref) ?? '',
+    imageRef: row.image_ref,
+    badge: row.badge,
+    tags: parseJsonStringList(row.tags_json),
+    modifiers: parseJsonStringList(row.modifiers_json),
+    isAvailable: row.is_available === 1,
+    isSoldOut: row.is_sold_out === 1,
+    stockTracked: row.stock_tracked === 1,
+    stockQty: row.stock_qty,
+    isArchived: row.is_archived === 1,
+    origin: row.origin_branch_uid ? 'local' : 'head_office',
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function readProductRowById(id: number): ProductRow | null {
+  return (
+    sqliteAdapter.queryOne<ProductRow>(`${SELECT_PRODUCTS} WHERE p.id = ?`, [id]) ?? null
+  )
+}
+
+function readProductRowByUid(uid: string): ProductRow | null {
+  return (
+    sqliteAdapter.queryOne<ProductRow>(`${SELECT_PRODUCTS} WHERE p.uid = ?`, [uid]) ?? null
+  )
+}
+
+function requireProduct(idInput: unknown): ProductRow {
+  const id = typeof idInput === 'number' ? idInput : Number(idInput)
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'A valid menu item id is required.')
+  }
+  const row = readProductRowById(id)
+  if (!row) throw new AppError('NOT_FOUND', 'Menu item not found.')
+  return row
+}
+
+function requireProductByRef(refInput: unknown): ProductRow {
+  if (typeof refInput === 'number' && Number.isInteger(refInput) && refInput > 0) {
+    return requireProduct(refInput)
+  }
+  if (typeof refInput === 'string' && refInput.trim()) {
+    const ref = refInput.trim()
+    if (/^\d+$/.test(ref)) {
+      const byId = readProductRowById(Number(ref))
+      if (byId) return byId
+    }
+    const byUid = readProductRowByUid(ref)
+    if (byUid) return byUid
+    const bySku = sqliteAdapter.queryOne<ProductRow>(`${SELECT_PRODUCTS} WHERE p.sku = ?`, [ref])
+    if (bySku) return bySku
+  }
+  throw new AppError('NOT_FOUND', 'Menu item not found.')
+}
+
+function requireCategoryRow(id: number): CategoryRow {
+  const row = sqliteAdapter.queryOne<CategoryRow>(
+    `SELECT id, uid, key, name, description, sort_order, is_archived, origin_branch_uid,
+            created_at, updated_at
+       FROM product_categories WHERE id = ?`,
+    [id],
+  )
+  if (!row) throw new AppError('NOT_FOUND', 'Menu category not found.')
+  return row
+}
+
+function resolveCategoryRaw(value: unknown): number {
+  const input = objectInput(value)
+  if (typeof input.categoryId === 'number' && Number.isInteger(input.categoryId) && input.categoryId > 0) {
+    return requireCategoryRow(input.categoryId).id
+  }
+  const key = typeof input.categoryKey === 'string'
+    ? input.categoryKey.trim()
+    : typeof input.category === 'string'
+      ? input.category.trim()
+      : ''
+  if (key) {
+    const row = sqliteAdapter.queryOne<{ id: number }>(
+      'SELECT id FROM product_categories WHERE key = ?',
+      [key],
+    )
+    if (row) return row.id
+  }
+  const fallback = sqliteAdapter.queryOne<{ id: number }>(
+    'SELECT id FROM product_categories ORDER BY sort_order ASC, id ASC LIMIT 1',
+  )
+  if (!fallback) throw new AppError('VALIDATION_ERROR', 'Create a menu category first.')
+  return fallback.id
+}
+
+function normalizeCategoryInput(raw: unknown): { key: string; name: string; description: string; sortOrder: number } {
+  const value = objectInput(raw)
+  const key = requiredText(value.key, 'Category key', 60)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  if (!key) throw new AppError('VALIDATION_ERROR', 'Category key is required.')
+  const name = requiredText(value.name, 'Category name', MAX_NAME)
+  const description = optionalText(value.description, 'Description', MAX_DESCRIPTION)
+  const sortOrderRaw = value.sortOrder === undefined ? 0 : value.sortOrder
+  const sortOrder = typeof sortOrderRaw === 'number' ? sortOrderRaw : Number(sortOrderRaw)
+  if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+    throw new AppError('VALIDATION_ERROR', 'Sort order must be a whole number of zero or more.')
+  }
+  return { key, name, description, sortOrder }
+}
+
+function normalizeProductInput(raw: unknown, existing?: ProductRow): ProductInput {
+  const value = objectInput(raw)
+  const name = requiredText(value.name, 'Name', MAX_NAME)
+  const codeRaw = value.code ?? value.sku ?? existing?.sku ?? ''
+  const code = typeof codeRaw === 'string' ? codeRaw.trim() : ''
+  if (!code) {
+    throw new AppError('VALIDATION_ERROR', 'Item code is required.')
+  }
+  if (code.length > MAX_SKU) {
+    throw new AppError('VALIDATION_ERROR', `Item code must be ${MAX_SKU} characters or fewer.`)
+  }
+  const description = optionalText(value.description, 'Description', MAX_DESCRIPTION)
+  const price =
+    value.price !== undefined
+      ? priceIn(value.price, 'Price')
+      : existing
+        ? existing.price_cents
+        : priceIn(undefined, 'Price')
+  const costPrice =
+    value.costPrice !== undefined
+      ? priceIn(value.costPrice, 'Cost price', true)
+      : existing
+        ? existing.cost_price_cents
+        : 0
+  const imageRaw = value.image !== undefined ? value.image : value.imageRef
+  let imageRef: string | null
+  if (imageRaw !== undefined) {
+    imageRef = storeImageReference(imageRaw, code || name)
+  } else {
+    imageRef = existing?.image_ref ?? null
+  }
+  const categoryId =
+    value.categoryId !== undefined || value.categoryKey !== undefined || value.category !== undefined
+      ? resolveCategoryRaw(value)
+      : existing?.category_id ?? resolveCategoryRaw({})
+  let badge: string | null
+  if (value.badge === undefined) {
+    badge = existing?.badge ?? null
+  } else if (value.badge === null || value.badge === '') {
+    badge = null
+  } else {
+    badge = requiredText(value.badge, 'Badge', MAX_BADGE)
+  }
+  const tags = value.tags === undefined ? parseJsonStringList(existing?.tags_json ?? '[]') : stringList(value.tags, 'Tags')
+  const modifiers =
+    value.modifiers === undefined
+      ? parseJsonStringList(existing?.modifiers_json ?? '[]')
+      : stringList(value.modifiers, 'Modifiers')
+  let isAvailable = existing ? existing.is_available === 1 : true
+  if (value.isAvailable !== undefined) {
+    if (typeof value.isAvailable !== 'boolean') {
+      throw new AppError('VALIDATION_ERROR', 'Availability must be true or false.')
+    }
+    isAvailable = value.isAvailable
+  }
+  const sortOrderRaw = value.sortOrder === undefined ? existing?.sort_order ?? 0 : value.sortOrder
+  const sortOrder = typeof sortOrderRaw === 'number' ? sortOrderRaw : Number(sortOrderRaw)
+  if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+    throw new AppError('VALIDATION_ERROR', 'Sort order must be a whole number of zero or more.')
+  }
+  return {
+    name,
+    code,
+    description,
+    price,
+    costPrice,
+    image: imageRef ?? '',
+    categoryId,
+    categoryKey: null,
+    badge,
+    tags,
+    modifiers,
+    isAvailable,
+    sortOrder,
+  }
+}
+
+function assertUniqueSku(sku: string, excludeId?: number): void {
+  const row = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM products WHERE sku = ?', [sku])
+  if (row && row.id !== excludeId) {
+    throw new AppError('VALIDATION_ERROR', `Item code "${sku}" is already in use.`)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Categories
+// ---------------------------------------------------------------------------
+
+export function listCategories(): ProductCategoryRecord[] {
+  return sqliteAdapter.query<CategoryRow>(SELECT_CATEGORIES).map(toCategoryRecord)
+}
+
+export function createCategory(input: unknown, actor: ActorContext): ProductCategoryRecord {
+  requireContextPermission(actor, 'menu.manage')
+  assertPolicy('menu.addLocalItems')
+  const data = normalizeCategoryInput(input)
+  const duplicate = sqliteAdapter.queryOne<{ id: number }>(
+    'SELECT id FROM product_categories WHERE key = ?',
+    [data.key],
+  )
+  if (duplicate) {
+    throw new AppError('VALIDATION_ERROR', `Category key "${data.key}" is already in use.`)
+  }
+  const result = sqliteAdapter.execute(
+    `INSERT INTO product_categories (key, name, description, sort_order, is_archived, origin_branch_uid, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 0, ?, datetime('now'), datetime('now'))`,
+    [data.key, data.name, data.description, data.sortOrder, currentBranchId()],
+  )
+  const row = requireCategoryRow(result.lastInsertRowid)
+  recordAudit({
+    userId: actor.userId,
+    action: 'menu.category.created',
+    module: 'menu',
+    recordRef: `category:${row.id}`,
+    after: { key: row.key, name: row.name },
+  })
+  return toCategoryRecord(row)
+}
+
+export function updateCategory(idInput: unknown, input: unknown, actor: ActorContext): ProductCategoryRecord {
+  requireContextPermission(actor, 'menu.manage')
+  const id = typeof idInput === 'number' ? idInput : Number(idInput)
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'A valid category id is required.')
+  }
+  const before = requireCategoryRow(id)
+  if (!before.origin_branch_uid) {
+    throw new AppError('FORBIDDEN', 'Head office menu categories can only be changed by head office.')
+  }
+  assertPolicy('menu.editLocalItems')
+  const data = normalizeCategoryInput(input)
+  const duplicate = sqliteAdapter.queryOne<{ id: number }>(
+    'SELECT id FROM product_categories WHERE key = ? AND id <> ?',
+    [data.key, id],
+  )
+  if (duplicate) {
+    throw new AppError('VALIDATION_ERROR', `Category key "${data.key}" is already in use.`)
+  }
+  sqliteAdapter.execute(
+    `UPDATE product_categories
+        SET key = ?, name = ?, description = ?, sort_order = ?, updated_at = datetime('now')
+      WHERE id = ?`,
+    [data.key, data.name, data.description, data.sortOrder, id],
+  )
+  const after = requireCategoryRow(id)
+  recordAudit({
+    userId: actor.userId,
+    action: 'menu.category.updated',
+    module: 'menu',
+    recordRef: `category:${id}`,
+    before: { key: before.key, name: before.name },
+    after: { key: after.key, name: after.name },
+  })
+  return toCategoryRecord(after)
+}
+
+export function archiveCategory(idInput: unknown, archived: boolean, actor: ActorContext): ProductCategoryRecord {
+  requireContextPermission(actor, 'menu.manage')
+  const id = typeof idInput === 'number' ? idInput : Number(idInput)
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'A valid category id is required.')
+  }
+  const before = requireCategoryRow(id)
+  if (!before.origin_branch_uid) {
+    throw new AppError('FORBIDDEN', 'Head office menu categories can only be changed by head office.')
+  }
+  assertPolicy('menu.editLocalItems')
+  sqliteAdapter.execute(
+    `UPDATE product_categories SET is_archived = ?, updated_at = datetime('now') WHERE id = ?`,
+    [archived ? 1 : 0, id],
+  )
+  const after = requireCategoryRow(id)
+  recordAudit({
+    userId: actor.userId,
+    action: archived ? 'menu.category.archived' : 'menu.category.restored',
+    module: 'menu',
+    recordRef: `category:${id}`,
+    before: { isArchived: before.is_archived === 1 },
+    after: { isArchived: archived },
+  })
+  return toCategoryRecord(after)
+}
+
+// ---------------------------------------------------------------------------
+// Products
+// ---------------------------------------------------------------------------
+
+export function listProducts(): ProductRecord[] {
+  return sqliteAdapter
+    .query<ProductRow>(`${SELECT_PRODUCTS} ORDER BY p.sort_order ASC, p.name COLLATE NOCASE ASC, p.id ASC`)
+    .map(toProductRecord)
+}
+
+/** Read-only preview for signed-out desktop demo mode (no session required). */
+export function previewProducts(): ProductRecord[] {
+  return listProducts()
+}
+
+export function getProduct(idOrUid: unknown): ProductRecord {
+  return toProductRecord(requireProductByRef(idOrUid))
+}
+
+export function createProduct(input: unknown, actor: ActorContext): ProductRecord {
+  requireContextPermission(actor, 'menu.manage')
+  assertPolicy('menu.addLocalItems')
+  const data = normalizeProductInput(input)
+  assertUniqueSku(data.code)
+  const result = sqliteAdapter.execute(
+    `INSERT INTO products
+       (sku, name, description, category_id, price_cents, cost_price_cents, image_ref, badge,
+        tags_json, modifiers_json, is_available, stock_tracked, stock_qty, is_archived,
+        sort_order, origin_branch_uid, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, datetime('now'), datetime('now'))`,
+    [
+      data.code,
+      data.name,
+      data.description,
+      data.categoryId,
+      data.price,
+      data.costPrice,
+      data.image || null,
+      data.badge,
+      JSON.stringify(data.tags),
+      JSON.stringify(data.modifiers),
+      data.isAvailable ? 1 : 0,
+      data.sortOrder,
+      currentBranchId(),
+    ],
+  )
+  const row = readProductRowById(result.lastInsertRowid)!
+  recordAudit({
+    userId: actor.userId,
+    action: 'menu.product.created',
+    module: 'menu',
+    recordRef: `product:${row.id}`,
+    after: { sku: row.sku, name: row.name, priceCents: row.price_cents },
+  })
+  return toProductRecord(row)
+}
+
+export function updateProduct(idInput: unknown, input: unknown, actor: ActorContext): ProductRecord {
+  requireContextPermission(actor, 'menu.manage')
+  const before = requireProduct(idInput)
+  if (!before.origin_branch_uid) {
+    throw new AppError(
+      'FORBIDDEN',
+      'Head office menu items can only be edited by head office. You can mark sold out or change the branch price if allowed.',
+    )
+  }
+  assertPolicy('menu.editLocalItems')
+  const data = normalizeProductInput(input, before)
+  assertUniqueSku(data.code, before.id)
+  sqliteAdapter.execute(
+    `UPDATE products
+        SET sku = ?, name = ?, description = ?, category_id = ?, price_cents = ?,
+            cost_price_cents = ?, image_ref = ?, badge = ?, tags_json = ?, modifiers_json = ?,
+            is_available = ?, sort_order = ?, updated_at = datetime('now')
+      WHERE id = ?`,
+    [
+      data.code,
+      data.name,
+      data.description,
+      data.categoryId,
+      data.price,
+      data.costPrice,
+      data.image || null,
+      data.badge,
+      JSON.stringify(data.tags),
+      JSON.stringify(data.modifiers),
+      data.isAvailable ? 1 : 0,
+      data.sortOrder,
+      before.id,
+    ],
+  )
+  const after = readProductRowById(before.id)!
+  recordAudit({
+    userId: actor.userId,
+    action: 'menu.product.updated',
+    module: 'menu',
+    recordRef: `product:${before.id}`,
+    before: { sku: before.sku, name: before.name, priceCents: before.price_cents },
+    after: { sku: after.sku, name: after.name, priceCents: after.price_cents },
+  })
+  return toProductRecord(after)
+}
+
+/**
+ * Never physically deletes a product: past receipts reference it. Products are
+ * archived so they disappear from the till while history stays intact.
+ */
+export function archiveProduct(idInput: unknown, archived: boolean, actor: ActorContext): ProductRecord {
+  requireContextPermission(actor, 'menu.manage')
+  const before = requireProduct(idInput)
+  if (!before.origin_branch_uid) {
+    throw new AppError('FORBIDDEN', 'Head office menu items can only be archived by head office.')
+  }
+  assertPolicy('menu.editLocalItems')
+  sqliteAdapter.execute(
+    `UPDATE products SET is_archived = ?, updated_at = datetime('now') WHERE id = ?`,
+    [archived ? 1 : 0, before.id],
+  )
+  const after = readProductRowById(before.id)!
+  recordAudit({
+    userId: actor.userId,
+    action: archived ? 'menu.product.archived' : 'menu.product.restored',
+    module: 'menu',
+    recordRef: `product:${before.id}`,
+    before: { isArchived: before.is_archived === 1 },
+    after: { isArchived: archived },
+  })
+  return toProductRecord(after)
+}
+
+export function deleteProduct(idInput: unknown, actor: ActorContext): ProductRecord {
+  return archiveProduct(idInput, true, actor)
+}
+
+function upsertBranchProductState(
+  product: ProductRow,
+  patch: { isSoldOut?: boolean; hasPriceOverride?: boolean; priceOverrideCents?: number | null },
+): void {
+  const existing = sqliteAdapter.queryOne<{
+    uid: string
+    is_sold_out: number
+    price_override_cents: number | null
+  }>(
+    'SELECT uid, is_sold_out, price_override_cents FROM branch_product_state WHERE product_uid = ?',
+    [product.uid],
+  )
+  const nextSoldOut =
+    patch.isSoldOut === undefined ? (existing?.is_sold_out ?? 0) : patch.isSoldOut ? 1 : 0
+  const nextOverride =
+    patch.hasPriceOverride === true
+      ? (patch.priceOverrideCents ?? null)
+      : (existing?.price_override_cents ?? null)
+  if (!existing) {
+    sqliteAdapter.execute(
+      `INSERT INTO branch_product_state (uid, product_uid, is_sold_out, price_override_cents)
+       VALUES (?, ?, ?, ?)`,
+      [crypto.randomUUID().replace(/-/g, ''), product.uid, nextSoldOut, nextOverride],
+    )
+    return
+  }
+  sqliteAdapter.execute(
+    `UPDATE branch_product_state
+        SET is_sold_out = ?, price_override_cents = ?
+      WHERE uid = ?`,
+    [nextSoldOut, nextOverride, existing.uid],
+  )
+}
+
+export function setProductSoldOut(
+  idInput: unknown,
+  isSoldOut: boolean,
+  actor: ActorContext,
+): ProductRecord {
+  requireContextPermission(actor, 'menu.manage')
+  assertPolicy('menu.markSoldOut')
+  if (typeof isSoldOut !== 'boolean') {
+    throw new AppError('VALIDATION_ERROR', 'Sold-out flag must be true or false.')
+  }
+  const before = requireProduct(idInput)
+  upsertBranchProductState(before, { isSoldOut })
+  const after = readProductRowById(before.id)!
+  recordAudit({
+    userId: actor.userId,
+    action: isSoldOut ? 'menu.product.sold_out' : 'menu.product.available',
+    module: 'menu',
+    recordRef: `product:${before.id}`,
+    before: { isSoldOut: before.is_sold_out === 1 },
+    after: { isSoldOut },
+  })
+  return toProductRecord(after)
+}
+
+export function setProductPriceOverride(
+  idInput: unknown,
+  priceInput: unknown,
+  actor: ActorContext,
+): ProductRecord {
+  requireContextPermission(actor, 'menu.manage')
+  assertPolicy('menu.overridePrices')
+  const before = requireProduct(idInput)
+  let overrideCents: number | null = null
+  if (priceInput !== null && priceInput !== undefined && priceInput !== '') {
+    overrideCents = priceIn(priceInput, 'Branch price')
+  }
+  upsertBranchProductState(before, {
+    hasPriceOverride: true,
+    priceOverrideCents: overrideCents,
+  })
+  const after = readProductRowById(before.id)!
+  recordAudit({
+    userId: actor.userId,
+    action: overrideCents === null ? 'menu.product.price_override_cleared' : 'menu.product.price_overridden',
+    module: 'menu',
+    recordRef: `product:${before.id}`,
+    before: { priceOverrideCents: before.price_override_cents },
+    after: { priceOverrideCents: overrideCents },
+  })
+  return toProductRecord(after)
+}
+
+export interface SellingProduct {
+  id: number
+  uid: string
+  name: string
+  priceCents: number
+  isSoldOut: boolean
+  isArchived: boolean
+}
+
+/** Price check used by createPosSale (main process decides the price). */
+export function findProductForSale(productId: string): SellingProduct | null {
+  const row = readProductRowByUid(productId) ?? readProductRowById(Number(productId))
+  if (!row) return null
+  return {
+    id: row.id,
+    uid: row.uid,
+    name: row.name,
+    priceCents: effectivePriceCents(row),
+    isSoldOut: row.is_sold_out === 1,
+    isArchived: row.is_archived === 1,
+  }
+}

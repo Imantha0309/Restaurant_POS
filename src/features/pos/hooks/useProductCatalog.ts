@@ -1,109 +1,236 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { CATEGORIES, PRODUCTS } from '../data/sampleData'
+import { getElectronApi, unwrap } from '../../../services/ipc'
+import type {
+  MenuCategory,
+  MenuProduct,
+  PolicyView,
+} from '../../../types/electron-api'
 import type { CategoryKey, Product } from '../types'
-
-const STORAGE_KEY = 'lankaserve.menu.custom'
-const CATEGORY_KEYS = new Set<string>(CATEGORIES.map((c) => c.key))
+import { resolveMenuImage } from '../menuImages'
 
 export interface NewMenuItemInput {
   name: string
   code: string
   description: string
   price: number
+  costPrice?: number
   image: string
   category: CategoryKey
   badge?: string
+  tags?: string[]
+  modifiers?: string[]
 }
 
-function readCustomProducts(): Product[] {
-  if (typeof window === 'undefined') return []
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(isProductLike).map(normalizeProduct)
-  } catch {
-    return []
-  }
+function toCategoryKey(value: string): CategoryKey {
+  return value as CategoryKey
 }
 
-function isProductLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function normalizeProduct(value: Record<string, unknown>): Product {
-  const rawCategories = Array.isArray(value.categories) ? value.categories : []
-  const category = String(value.category ?? rawCategories[0] ?? 'hot-dishes') as CategoryKey
-  const validCategory = CATEGORY_KEYS.has(category) ? category : 'hot-dishes'
-  const categoriesRaw = rawCategories.length > 0 ? rawCategories : [validCategory]
-  const categories = categoriesRaw
-    .map((c) => String(c) as CategoryKey)
-    .filter((c): c is CategoryKey => CATEGORY_KEYS.has(c))
+function toCatalogProduct(product: MenuProduct): Product {
+  const category = toCategoryKey(product.categoryKey || 'hot-dishes')
   return {
-    id: String(value.id ?? `custom-${Date.now()}`),
-    code: String(value.code ?? 'CUSTOM'),
-    name: String(value.name ?? 'Untitled'),
-    description: String(value.description ?? ''),
-    price: Number.isFinite(Number(value.price)) ? Number(value.price) : 0,
-    image: String(value.image ?? ''),
-    badge: typeof value.badge === 'string' && value.badge.trim() ? value.badge.trim() : undefined,
-    categories: categories.length > 0 ? categories : [validCategory],
-    tags: Array.isArray(value.tags) ? value.tags.map(String) : [],
-    modifiers: Array.isArray(value.modifiers) ? value.modifiers.map(String) : [],
+    id: product.uid,
+    code: product.code,
+    name: product.name,
+    description: product.description,
+    price: product.effectivePrice ?? product.price,
+    image: resolveMenuImage(product.image),
+    badge: product.badge ?? undefined,
+    categories: [category],
+    tags: product.tags,
+    modifiers: product.modifiers,
   }
 }
 
-function writeCustomProducts(products: Product[]) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(products))
-  } catch {
-    throw new Error('Could not save: storage is full. Use a smaller image or an image link.')
+export function useProductCatalog(token: string | null = null) {
+  const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([])
+  const [menuProducts, setMenuProducts] = useState<MenuProduct[]>([])
+  const [policies, setPolicies] = useState<PolicyView[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    try {
+      const api = getElectronApi()
+      const [categoriesResult, productsResult, policiesResult] = await Promise.all([
+        api.menu.categories(token),
+        api.menu.products(token),
+        api.policies.list(token),
+      ])
+      setMenuCategories(unwrap(categoriesResult))
+      setMenuProducts(unwrap(productsResult))
+      setPolicies(unwrap(policiesResult))
+      setError(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load the menu.')
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const api = getElectronApi()
+        const [categoriesResult, productsResult, policiesResult] = await Promise.all([
+          api.menu.categories(token),
+          api.menu.products(token),
+          api.policies.list(token),
+        ])
+        if (!active) return
+        setMenuCategories(unwrap(categoriesResult))
+        setMenuProducts(unwrap(productsResult))
+        setPolicies(unwrap(policiesResult))
+        setError(null)
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load the menu.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    })()
+    let off: (() => void) | undefined
+    try {
+      off = getElectronApi().sync.onApplied(() => {
+        void refresh()
+      })
+    } catch {
+      // Older preload without the event subscription.
+    }
+    return () => {
+      active = false
+      off?.()
+    }
+  }, [token, refresh])
+
+  const products = useMemo(
+    () =>
+      menuProducts
+        .filter((product) => !product.isArchived && product.isAvailable && !product.isSoldOut)
+        .map(toCatalogProduct),
+    [menuProducts],
+  )
+
+  const policyEnabled = useCallback(
+    (key: string) => policies.find((policy) => policy.key === key)?.enabled !== false,
+    [policies],
+  )
+
+  const addProduct = useCallback(
+    async (input: NewMenuItemInput) => {
+      if (!token) throw new Error('Sign in to add a menu item.')
+      if (!policyEnabled('menu.addLocalItems')) {
+        throw new Error('Controlled by head office: adding local menu items is turned off for this branch.')
+      }
+      const name = input.name.trim()
+      const price = Number(input.price)
+      if (!name || !Number.isFinite(price) || price <= 0) {
+        throw new Error('Name and a valid price are required.')
+      }
+      const created = unwrap(
+        await getElectronApi().menu.createProduct(token, {
+          name,
+          code: input.code.trim() || `C-${Date.now().toString().slice(-4)}`,
+          description: input.description.trim(),
+          price,
+          costPrice: input.costPrice ?? 0,
+          image: input.image.trim(),
+          categoryKey: input.category,
+          badge: input.badge?.trim() || null,
+          tags: input.tags ?? [],
+          modifiers: input.modifiers ?? [],
+        }),
+      )
+      await refresh()
+      return created
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  const updateProduct = useCallback(
+    async (id: number, input: Partial<NewMenuItemInput>) => {
+      if (!token) throw new Error('Sign in to edit a menu item.')
+      if (!policyEnabled('menu.editLocalItems')) {
+        throw new Error('Controlled by head office: editing local menu items is turned off for this branch.')
+      }
+      const updated = unwrap(
+        await getElectronApi().menu.updateProduct(token, id, {
+          ...input,
+          categoryKey: input.category,
+        }),
+      )
+      await refresh()
+      return updated
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  const archiveProduct = useCallback(
+    async (id: number, archived: boolean) => {
+      if (!token) throw new Error('Sign in to archive a menu item.')
+      if (!policyEnabled('menu.editLocalItems')) {
+        throw new Error('Controlled by head office: editing local menu items is turned off for this branch.')
+      }
+      const updated = unwrap(await getElectronApi().menu.archiveProduct(token, id, archived))
+      await refresh()
+      return updated
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  const setSoldOut = useCallback(
+    async (id: number, isSoldOut: boolean) => {
+      if (!token) throw new Error('Sign in to change sold-out status.')
+      if (!policyEnabled('menu.markSoldOut')) {
+        throw new Error('Controlled by head office: marking items sold out is turned off for this branch.')
+      }
+      const updated = unwrap(await getElectronApi().menu.setSoldOut(token, id, isSoldOut))
+      await refresh()
+      return updated
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  const setPriceOverride = useCallback(
+    async (id: number, price: number | null) => {
+      if (!token) throw new Error('Sign in to change the branch price.')
+      if (!policyEnabled('menu.overridePrices')) {
+        throw new Error('Controlled by head office: changing menu prices is turned off for this branch.')
+      }
+      const updated = unwrap(await getElectronApi().menu.setPriceOverride(token, id, price))
+      await refresh()
+      return updated
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  const createCategory = useCallback(
+    async (input: { key: string; name: string; description?: string; sortOrder?: number }) => {
+      if (!token) throw new Error('Sign in to add a menu category.')
+      if (!policyEnabled('menu.addLocalItems')) {
+        throw new Error('Controlled by head office: adding local menu items is turned off for this branch.')
+      }
+      const created = unwrap(await getElectronApi().menu.createCategory(token, input))
+      await refresh()
+      return created
+    },
+    [token, refresh, policyEnabled],
+  )
+
+  return {
+    products,
+    menuProducts,
+    categories: menuCategories,
+    policies,
+    loading,
+    error,
+    refresh,
+    policyEnabled,
+    addProduct,
+    updateProduct,
+    archiveProduct,
+    setSoldOut,
+    setPriceOverride,
+    createCategory,
   }
-}
-
-function makeId() {
-  return `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-export function useProductCatalog() {
-  const [customProducts, setCustomProducts] = useState<Product[]>(readCustomProducts)
-
-  const products = useMemo(() => [...customProducts, ...PRODUCTS], [customProducts])
-
-  const addProduct = useCallback((input: NewMenuItemInput) => {
-    const name = input.name.trim()
-    const code = input.code.trim() || `C-${Date.now().toString().slice(-4)}`
-    const description = input.description.trim()
-    const price = Number.isFinite(input.price) ? Math.max(0, input.price) : 0
-    const category = CATEGORY_KEYS.has(input.category) ? input.category : 'hot-dishes'
-    const image = input.image.trim()
-    const badge = input.badge?.trim()
-
-    if (!name || price <= 0) {
-      throw new Error('Name and a valid price are required.')
-    }
-
-    const product: Product = {
-      id: makeId(),
-      code,
-      name,
-      description,
-      price,
-      image,
-      badge: badge || undefined,
-      categories: [category],
-      tags: [],
-      modifiers: [],
-    }
-
-    const next = [product, ...customProducts]
-    writeCustomProducts(next)
-    setCustomProducts(next)
-
-    return product
-  }, [customProducts])
-
-  return { products, customProducts, addProduct }
 }

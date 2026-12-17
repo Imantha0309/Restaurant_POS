@@ -170,7 +170,7 @@ export function AppShell() {
       minChargeEnabled={effectiveIsEnabled('table_min_charge')}
     />,
   )
-  const productsPage = gated('products', <ProductsPage />)
+  const productsPage = gated('products', <ProductsPage token={token} />)
   const customersPage = gated('customers', <CustomersPage token={token} identity={identity} onNavigate={navigate} />)
   const inventoryPage = gated('inventory', <InventoryPage token={token} identity={identity} />)
   const staffPage = gated('staff', <StaffPage token={token} identity={identity} />)

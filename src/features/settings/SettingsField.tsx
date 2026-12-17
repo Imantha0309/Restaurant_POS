@@ -5,10 +5,11 @@ interface SettingsFieldProps {
   value: unknown
   disabled: boolean
   error?: string | null
+  hint?: string | null
   onChange: (key: string, value: unknown) => void
 }
 
-export function SettingsField({ field, value, disabled, error, onChange }: SettingsFieldProps) {
+export function SettingsField({ field, value, disabled, error, hint, onChange }: SettingsFieldProps) {
   const errorNode = error ? (
     <span className="settings-field-error" role="alert">
       {error}
@@ -21,6 +22,7 @@ export function SettingsField({ field, value, disabled, error, onChange }: Setti
         <div className="settings-field-meta">
           <span className="settings-field-label">{field.label}</span>
           {field.description ? <span className="settings-field-desc">{field.description}</span> : null}
+          {hint ? <span className="settings-field-desc">{hint}</span> : null}
         </div>
         <input
           type="checkbox"
@@ -38,6 +40,7 @@ export function SettingsField({ field, value, disabled, error, onChange }: Setti
       <label className="settings-field">
         <span className="settings-field-label">{field.label}</span>
         {field.description ? <span className="settings-field-desc">{field.description}</span> : null}
+        {hint ? <span className="settings-field-desc">{hint}</span> : null}
         <input type="text" value={display} readOnly />
       </label>
     )
@@ -50,6 +53,7 @@ export function SettingsField({ field, value, disabled, error, onChange }: Setti
       <label className={className}>
         <span className="settings-field-label">{field.label}</span>
         {field.description ? <span className="settings-field-desc">{field.description}</span> : null}
+        {hint ? <span className="settings-field-desc">{hint}</span> : null}
         <select
           value={asString(value)}
           disabled={disabled}
@@ -71,6 +75,7 @@ export function SettingsField({ field, value, disabled, error, onChange }: Setti
       <label className={className}>
         <span className="settings-field-label">{field.label}</span>
         {field.description ? <span className="settings-field-desc">{field.description}</span> : null}
+        {hint ? <span className="settings-field-desc">{hint}</span> : null}
         <input
           type="number"
           value={asNumber(value)}
@@ -89,6 +94,7 @@ export function SettingsField({ field, value, disabled, error, onChange }: Setti
     <label className={className}>
       <span className="settings-field-label">{field.label}</span>
       {field.description ? <span className="settings-field-desc">{field.description}</span> : null}
+      {hint ? <span className="settings-field-desc">{hint}</span> : null}
       <input
         type="text"
         value={asString(value)}

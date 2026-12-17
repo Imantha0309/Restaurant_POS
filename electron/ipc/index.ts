@@ -23,7 +23,20 @@ import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
 import { assignRoleToUser, listPermissions, listRoles } from '../services/rbac-service'
 import { createPosSale } from '../services/pos-sales-service'
-import { connectSync, disconnectSync, getSyncStatus, scheduleSyncSoon } from '../services/sync-service'
+import {
+  archiveCategory,
+  archiveProduct,
+  createCategory,
+  createProduct,
+  listCategories,
+  listProducts,
+  setProductPriceOverride,
+  setProductSoldOut,
+  updateCategory,
+  updateProduct,
+} from '../services/products-service'
+import { listPolicies } from '../services/policy-service'
+import { connectSync, disconnectSync, getSyncStatus, scheduleSyncSoon, syncNow } from '../services/sync-service'
 import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
 import {
   createAvailability,
@@ -1134,7 +1147,110 @@ export function registerIpcHandlers(): void {
   // PickMe is not wired to a webhook handler yet; when it is, reuse
   // verifyUberEatsWebhookSignature with PICKME_WEBHOOK_SECRET.
 
+  ipcMain.handle('menu:categories', (_event, token: unknown) =>
+    handleIpc(() => {
+      if (typeof token === 'string' && token) requirePermission(token, 'menu.view')
+      return listCategories()
+    }),
+  )
+
+  ipcMain.handle('menu:products', (_event, token: unknown) =>
+    handleIpc(() => {
+      if (typeof token === 'string' && token) requirePermission(token, 'menu.view')
+      return listProducts()
+    }),
+  )
+
+  ipcMain.handle('menu:createCategory', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      const result = createCategory(input, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:updateCategory', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      const result = updateCategory(id, input, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:archiveCategory', (_event, token: unknown, id: unknown, archived: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      if (typeof archived !== 'boolean') throw new Error('Archive flag must be true or false.')
+      const result = archiveCategory(id, archived, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:createProduct', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      const result = createProduct(input, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:updateProduct', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      const result = updateProduct(id, input, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:archiveProduct', (_event, token: unknown, id: unknown, archived: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      if (typeof archived !== 'boolean') throw new Error('Archive flag must be true or false.')
+      const result = archiveProduct(id, archived, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:setSoldOut', (_event, token: unknown, id: unknown, isSoldOut: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      if (typeof isSoldOut !== 'boolean') throw new Error('Sold-out flag must be true or false.')
+      const result = setProductSoldOut(id, isSoldOut, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('menu:setPriceOverride', (_event, token: unknown, id: unknown, price: unknown) =>
+    handleIpc(() => {
+      const actor = requirePermission(token, 'menu.manage')
+      const result = setProductPriceOverride(id, price, actor)
+      scheduleSyncSoon()
+      return result
+    }),
+  )
+
+  ipcMain.handle('policies:list', (_event, token: unknown) =>
+    handleIpc(() => {
+      if (typeof token === 'string' && token) requirePermission(token, 'app.access')
+      return listPolicies()
+    }),
+  )
+
   ipcMain.handle('sync:status', () => handleIpc(() => getSyncStatus()))
+
+  ipcMain.handle('sync:now', (_event, token: unknown) =>
+    handleIpcAsync(async () => {
+      requirePermission(token, 'settings.manage')
+      return syncNow()
+    }),
+  )
 
   ipcMain.handle('sync:connect', (_event, token: unknown, input: unknown) =>
     handleIpcAsync(async () => {

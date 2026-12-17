@@ -2,6 +2,7 @@ import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { assertFeatureWritable } from './feature-service'
+import { assertPolicy } from './policy-service'
 import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
 import { getSettings } from './settings-service'
 
@@ -382,6 +383,7 @@ export function previewPositions(): PositionRecord[] {
 export function createPosition(input: unknown, actor: ActorContext): PositionRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const data = normalizePositionInput(input)
   assertUniquePositionName(data.name)
 
@@ -405,6 +407,7 @@ export function createPosition(input: unknown, actor: ActorContext): PositionRec
 export function updatePosition(idInput: unknown, input: unknown, actor: ActorContext): PositionRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requirePosition(id)
   const data = normalizePositionInput(input)
@@ -431,6 +434,7 @@ export function updatePosition(idInput: unknown, input: unknown, actor: ActorCon
 export function removePosition(idInput: unknown, actor: ActorContext): { deleted: boolean; id: number } {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requirePosition(id)
 
@@ -465,6 +469,7 @@ export function previewStaff(): StaffRecord[] {
 export function createStaff(input: unknown, actor: ActorContext): StaffRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const data = normalizeStaffInput(input)
   if (data.positionId !== null) {
     requirePositionById(data.positionId)
@@ -494,6 +499,7 @@ export function createStaff(input: unknown, actor: ActorContext): StaffRecord {
 export function updateStaff(idInput: unknown, input: unknown, actor: ActorContext): StaffRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requireStaff(id)
   const data = normalizeStaffInput(input)
@@ -526,6 +532,7 @@ export function updateStaff(idInput: unknown, input: unknown, actor: ActorContex
 export function removeStaff(idInput: unknown, actor: ActorContext): { deleted: boolean; id: number } {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requireStaff(id)
 
@@ -560,6 +567,7 @@ export function previewAvailability(): AvailabilityRecord[] {
 export function createAvailability(input: unknown, actor: ActorContext): AvailabilityRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const data = normalizeAvailabilityInput(input)
   requireStaffById(data.staffId)
   const dup = sqliteAdapter.queryOne<{ id: number }>(
@@ -590,6 +598,7 @@ export function createAvailability(input: unknown, actor: ActorContext): Availab
 export function updateAvailability(idInput: unknown, input: unknown, actor: ActorContext): AvailabilityRecord {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requireAvailability(id)
   const data = normalizeAvailabilityInput(input)
@@ -623,6 +632,7 @@ export function updateAvailability(idInput: unknown, input: unknown, actor: Acto
 export function removeAvailability(idInput: unknown, actor: ActorContext): { deleted: boolean; id: number } {
   requireContextPermission(actor, 'staff.manage')
   assertFeatureWritable('staff')
+  assertPolicy('staff.manageLocal')
   const id = requireId(idInput)
   const before = requireAvailability(id)
 

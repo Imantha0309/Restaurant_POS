@@ -11,6 +11,7 @@
     "migrate": "tsx src/migrate.ts",
     "branch:create": "tsx scripts/create-branch.ts",
     "branch:revoke-token": "tsx scripts/revoke-token.ts",
+    "owner:create": "tsx scripts/create-owner.ts",
     "test": "tsx --test src/**/*.test.ts"
   },
   "dependencies": {

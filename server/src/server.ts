@@ -1,7 +1,9 @@
 ﻿import Fastify, { type FastifyInstance } from 'fastify'
 import { createPool, type DbPool } from './db.js'
 import { registerHealthRoutes } from './routes/health.js'
+import { registerAdminRoutes } from './routes/admin.js'
 import { registerSyncRoutes } from './routes/sync.js'
+import { registerAdminStatic } from './static-admin.js'
 
 export interface BuildServerOptions {
   pool?: DbPool
@@ -26,7 +28,9 @@ export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
   })
 
   registerHealthRoutes(app)
+  registerAdminRoutes(app)
   registerSyncRoutes(app)
+  registerAdminStatic(app)
 
   return app
 }

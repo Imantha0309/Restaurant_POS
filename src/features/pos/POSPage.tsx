@@ -22,17 +22,13 @@ import {
 } from './components'
 import { CheckoutDialog, type CheckoutPayload } from './components/CheckoutDialog'
 import { RecallDialog } from './components/RecallDialog'
-import {
-  CATEGORIES,
-  FILTER_CHIPS,
-  QUICK_SERVE_ITEMS,
-} from './data/sampleData'
+import { FILTER_CHIPS } from './data/sampleData'
 import { filterProducts } from './filterProducts'
 import { archiveBill } from './bill-archive'
 import { usePosOrder } from './hooks/usePosOrder'
 import { usePosUi } from './hooks/usePosUi'
 import { useProductCatalog } from './hooks/useProductCatalog'
-import type { HeldOrder } from './types'
+import type { CategoryKey, HeldOrder, QuickServeItem } from './types'
 
 interface POSPageProps {
   token?: string | null
@@ -86,7 +82,30 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
   }
   const order = usePosOrder(billing)
   const ui = usePosUi()
-  const { products } = useProductCatalog()
+  const { products, categories: menuCategories } = useProductCatalog(token)
+  const categoryOptions = useMemo(
+    () => [
+      { key: 'all' as CategoryKey, label: 'All Dishes' },
+      ...menuCategories
+        .filter((category) => !category.isArchived)
+        .map((category) => ({ key: category.key as CategoryKey, label: category.name })),
+    ],
+    [menuCategories],
+  )
+  const quickServeItems = useMemo<QuickServeItem[]>(
+    () =>
+      products
+        .filter((product) => product.tags.includes('quick'))
+        .slice(0, 4)
+        .map((product, index) => ({
+          id: product.id,
+          name: product.name,
+          price: product.price,
+          image: product.image,
+          shortcut: `F${8 - index}`,
+        })),
+    [products],
+  )
   const searchRef = useRef<HTMLInputElement>(null)
   const recognitionRef = useRef<{ stop: () => void } | null>(null)
   const setOrderType = ui.setOrderType
@@ -278,7 +297,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
         event.preventDefault()
         setOrderType('express-bar')
       } else if (event.key === 'F5' || event.key === 'F6' || event.key === 'F7' || event.key === 'F8') {
-        const item = QUICK_SERVE_ITEMS.find((quickItem) => quickItem.shortcut === event.key)
+        const item = quickServeItems.find((quickItem) => quickItem.shortcut === event.key)
         if (item) {
           event.preventDefault()
           addQuickServe(item)
@@ -288,7 +307,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [addQuickServe, setOrderType])
+  }, [addQuickServe, setOrderType, quickServeItems])
 
   return (
     <div className="pos-shell">
@@ -314,7 +333,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
 
         <div className="pos-workspace">
           <CategorySidebar
-            categories={CATEGORIES}
+            categories={categoryOptions}
             activeCategory={ui.category}
             onCategoryChange={ui.setCategory}
             chips={FILTER_CHIPS}
@@ -332,7 +351,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
             </div>
 
             <ProductGrid products={filteredProducts} onAdd={order.addProduct} />
-            <QuickServe items={QUICK_SERVE_ITEMS} onAdd={order.addQuickServe} />
+            <QuickServe items={quickServeItems} onAdd={order.addQuickServe} />
           </main>
 
           <aside className="pos-ledger" aria-label="Order ledger and payment">

@@ -7,7 +7,8 @@
  * the desktop backend.
  */
 
-import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, PositionRecord, StaffRecord } from '../types/electron-api'
+import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, MenuCategory, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
+import { CATEGORIES, PRODUCTS } from '../features/pos/data/sampleData'
 import type { TablesSnapshot } from '../features/tables/types'
 import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 
@@ -280,6 +281,91 @@ function touchSummary(snapshot: TablesSnapshot): void {
     upcomingReservations: reservations.filter((r) => r.status === 'upcoming').length,
   } as any
 }
+
+const MENU_KEY = 'mock_menu_state'
+
+interface MockMenuState {
+  categories: MenuCategory[]
+  products: MenuProduct[]
+}
+
+function initialMenuState(): MockMenuState {
+  const now = new Date().toISOString()
+  const categoryIds = new Map<string, number>()
+  const categories: MenuCategory[] = CATEGORIES.filter((c) => c.key !== 'all').map((c, index) => {
+    const id = index + 1
+    categoryIds.set(c.key, id)
+    return {
+      id,
+      uid: `mock-cat-${c.key}`,
+      key: c.key,
+      name: c.label,
+      description: null,
+      sortOrder: index,
+      isArchived: false,
+      origin: 'head_office',
+      createdAt: now,
+      updatedAt: now,
+    }
+  })
+  const products: MenuProduct[] = PRODUCTS.map((p, index) => {
+    const key = p.categories[0] ?? 'hot-dishes'
+    const category = categories.find((c) => c.key === key) ?? categories[0]
+    return {
+      id: index + 1,
+      uid: `mock-prod-${p.id}`,
+      sku: p.code,
+      code: p.code,
+      name: p.name,
+      description: p.description,
+      categoryId: category?.id ?? 1,
+      categoryKey: category?.key ?? key,
+      categoryLabel: category?.name ?? key,
+      price: p.price,
+      basePrice: p.price,
+      effectivePrice: p.price,
+      priceOverride: null,
+      costPrice: 0,
+      image: p.image,
+      imageRef: null,
+      badge: p.badge ?? null,
+      tags: p.tags,
+      modifiers: p.modifiers,
+      isAvailable: true,
+      isSoldOut: false,
+      stockTracked: false,
+      stockQty: 0,
+      isArchived: false,
+      origin: 'head_office',
+      sortOrder: index,
+      createdAt: now,
+      updatedAt: now,
+    }
+  })
+  return { categories, products }
+}
+
+function readMenuState(): MockMenuState {
+  const stored = readJson<MockMenuState | null>(MENU_KEY, null)
+  if (stored && Array.isArray(stored.categories) && Array.isArray(stored.products)) return stored
+  const seed = initialMenuState()
+  writeJson(MENU_KEY, seed)
+  return seed
+}
+
+function writeMenuState(state: MockMenuState): void {
+  writeJson(MENU_KEY, state)
+}
+
+const MOCK_POLICIES: Array<{ key: string; label: string; description: string; defaultEnabled: boolean }> = [
+  { key: 'menu.markSoldOut', label: 'Mark items sold out', description: 'Allow this branch to mark menu items as sold out.', defaultEnabled: true },
+  { key: 'menu.addLocalItems', label: 'Add local menu items', description: 'Allow this branch to add items that exist only in this branch.', defaultEnabled: false },
+  { key: 'menu.editLocalItems', label: 'Edit local menu items', description: 'Allow this branch to edit or archive its own local menu items.', defaultEnabled: false },
+  { key: 'menu.overridePrices', label: 'Override menu prices', description: 'Allow this branch to change the selling price of a head office item.', defaultEnabled: false },
+  { key: 'staff.manageLocal', label: 'Manage local staff', description: 'Allow this branch to create and disable its own staff accounts.', defaultEnabled: true },
+  { key: 'billing.overrideRates', label: 'Override tax and charges', description: 'Allow this branch to change tax, service charge and cash rounding.', defaultEnabled: false },
+  { key: 'features.manageLocal', label: 'Manage local features', description: 'Allow this branch to turn optional features on or off.', defaultEnabled: false },
+]
 
 export const browserMock: ElectronApi = {
   auth: {
@@ -880,6 +966,175 @@ export const browserMock: ElectronApi = {
     },
   },
 
+  menu: {
+    async categories() {
+      return ok(readMenuState().categories)
+    },
+    async products() {
+      return ok(readMenuState().products)
+    },
+    async createCategory(_token: string, input: unknown) {
+      const v = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const state = readMenuState()
+      const now = new Date().toISOString()
+      const key = String(v.key ?? '').trim().toLowerCase()
+      if (!key || !String(v.name ?? '').trim()) return fail('Category key and name are required.')
+      if (state.categories.some((c) => c.key === key)) return fail('Category key is already in use.')
+      const category: MenuCategory = {
+        id: Math.max(0, ...state.categories.map((c) => c.id)) + 1,
+        uid: `mock-cat-${Date.now()}`,
+        key,
+        name: String(v.name).trim(),
+        description: typeof v.description === 'string' ? v.description.trim() : null,
+        sortOrder: typeof v.sortOrder === 'number' ? v.sortOrder : 0,
+        isArchived: false,
+        origin: 'local',
+        createdAt: now,
+        updatedAt: now,
+      }
+      state.categories.push(category)
+      writeMenuState(state)
+      return ok(category)
+    },
+    async updateCategory(_token: string, id: number, input: unknown) {
+      const v = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const state = readMenuState()
+      const category = state.categories.find((c) => c.id === id)
+      if (!category) return fail('Menu category not found.')
+      if (category.origin !== 'local') return fail('Head office menu categories can only be changed by head office.')
+      if (typeof v.name === 'string' && v.name.trim()) category.name = v.name.trim()
+      if (typeof v.description === 'string') category.description = v.description.trim()
+      if (typeof v.sortOrder === 'number') category.sortOrder = v.sortOrder
+      category.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(category)
+    },
+    async archiveCategory(_token: string, id: number, archived: boolean) {
+      const state = readMenuState()
+      const category = state.categories.find((c) => c.id === id)
+      if (!category) return fail('Menu category not found.')
+      if (category.origin !== 'local') return fail('Head office menu categories can only be changed by head office.')
+      category.isArchived = archived
+      category.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(category)
+    },
+    async createProduct(_token: string, input: unknown) {
+      const v = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const state = readMenuState()
+      const now = new Date().toISOString()
+      const name = String(v.name ?? '').trim()
+      const code = String(v.code ?? '').trim() || `C-${Date.now().toString().slice(-4)}`
+      const price = Number(v.price)
+      if (!name || !Number.isFinite(price) || price <= 0) return fail('Name and a valid price are required.')
+      if (state.products.some((p) => p.sku === code)) return fail(`Item code "${code}" is already in use.`)
+      const categoryKey = String(v.categoryKey ?? v.category ?? 'hot-dishes')
+      const category = state.categories.find((c) => c.key === categoryKey) ?? state.categories[0]
+      const imageInput = typeof v.image === 'string' ? v.image.trim() : ''
+      const savedImage = imageInput && imageInput.length < 1_500_000
+        ? (() => { try { localStorage.setItem(`mock_menu_image_${Date.now()}`, imageInput); return `mock-image:${Date.now()}` } catch { return '' } })()
+        : ''
+      const product: MenuProduct = {
+        id: Math.max(0, ...state.products.map((p) => p.id)) + 1,
+        uid: `mock-prod-${Date.now()}`,
+        sku: code,
+        code,
+        name,
+        description: String(v.description ?? '').trim(),
+        categoryId: category?.id ?? 1,
+        categoryKey: category?.key ?? categoryKey,
+        categoryLabel: category?.name ?? categoryKey,
+        price,
+        basePrice: price,
+        effectivePrice: price,
+        priceOverride: null,
+        costPrice: Number(v.costPrice) || 0,
+        image: savedImage ? imageInput : imageInput.startsWith('http') || imageInput.startsWith('/') ? imageInput : '',
+        imageRef: savedImage || null,
+        badge: typeof v.badge === 'string' && v.badge.trim() ? v.badge.trim() : null,
+        tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => typeof t === 'string') : [],
+        modifiers: Array.isArray(v.modifiers) ? v.modifiers.filter((t): t is string => typeof t === 'string') : [],
+        isAvailable: v.isAvailable !== false,
+        isSoldOut: false,
+        stockTracked: false,
+        stockQty: 0,
+        isArchived: false,
+        origin: 'local',
+        sortOrder: typeof v.sortOrder === 'number' ? v.sortOrder : 0,
+        createdAt: now,
+        updatedAt: now,
+      }
+      state.products.push(product)
+      writeMenuState(state)
+      return ok(product)
+    },
+    async updateProduct(_token: string, id: number, input: unknown) {
+      const v = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const state = readMenuState()
+      const product = state.products.find((p) => p.id === id)
+      if (!product) return fail('Menu item not found.')
+      if (product.origin !== 'local') return fail('Head office menu items can only be edited by head office.')
+      if (typeof v.name === 'string' && v.name.trim()) product.name = v.name.trim()
+      if (typeof v.code === 'string' && v.code.trim()) product.sku = product.code = v.code.trim()
+      if (typeof v.description === 'string') product.description = v.description.trim()
+      if (Number.isFinite(Number(v.price)) && Number(v.price) > 0) product.price = product.basePrice = product.effectivePrice = Number(v.price)
+      if (Number.isFinite(Number(v.costPrice))) product.costPrice = Number(v.costPrice)
+      if (typeof v.categoryKey === 'string') {
+        const category = state.categories.find((c) => c.key === v.categoryKey)
+        if (category) {
+          product.categoryId = category.id
+          product.categoryKey = category.key
+          product.categoryLabel = category.name
+        }
+      }
+      product.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(product)
+    },
+    async archiveProduct(_token: string, id: number, archived: boolean) {
+      const state = readMenuState()
+      const product = state.products.find((p) => p.id === id)
+      if (!product) return fail('Menu item not found.')
+      if (product.origin !== 'local') return fail('Head office menu items can only be archived by head office.')
+      product.isArchived = archived
+      product.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(product)
+    },
+    async setSoldOut(_token: string, id: number, isSoldOut: boolean) {
+      const state = readMenuState()
+      const product = state.products.find((p) => p.id === id)
+      if (!product) return fail('Menu item not found.')
+      product.isSoldOut = isSoldOut
+      product.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(product)
+    },
+    async setPriceOverride(_token: string, id: number, price: number | null) {
+      const state = readMenuState()
+      const product = state.products.find((p) => p.id === id)
+      if (!product) return fail('Menu item not found.')
+      product.priceOverride = price === null ? null : Number(price)
+      product.effectivePrice = product.priceOverride ?? product.basePrice
+      product.price = product.effectivePrice
+      product.updatedAt = new Date().toISOString()
+      writeMenuState(state)
+      return ok(product)
+    },
+  },
+
+  policies: {
+    async list() {
+      const policies: PolicyView[] = MOCK_POLICIES.map((item) => ({
+        ...item,
+        enabled: true,
+        source: 'unconnected' as const,
+        lockedByHeadOffice: false,
+      }))
+      return ok(policies)
+    },
+  },
+
   sync: {
     async status() {
       return ok({
@@ -899,6 +1154,12 @@ export const browserMock: ElectronApi = {
     },
     async disconnect() {
       return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
+    },
+    async now() {
+      return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
+    },
+    onApplied() {
+      return () => {}
     },
   },
 }

@@ -10,6 +10,7 @@ import { AdminUsers } from './AdminUsers'
 import { SettingsField } from './SettingsField'
 import { SECTIONS, validateSetting, type SettingsMap } from './settings-fields'
 import { SyncConnect } from './SyncConnect'
+import { usePolicies } from '../../hooks/usePolicies'
 import './settings.css'
 
 interface SettingsPageProps {
@@ -37,6 +38,8 @@ export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: Sett
   const canLoad = token !== null || mock
   const permissions = identity?.permissions ?? (mock ? MOCK_PERMISSIONS : [])
   const canManage = permissions.includes('settings.manage')
+  const { policies } = usePolicies(token)
+  const ratesLocked = policies.find((policy) => policy.key === 'billing.overrideRates')?.enabled === false
 
   const [settings, setSettings] = useState<SettingsMap>({})
   const [draft, setDraft] = useState<SettingsMap>({})
@@ -202,16 +205,20 @@ export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: Sett
                 <p>{section.description}</p>
               </div>
               <div className="settings-fields">
-                {section.fields.map((field) => (
-                  <SettingsField
-                    key={field.key}
-                    field={field}
-                    value={draft[field.key]}
-                    disabled={!canManage || saving}
-                    error={fieldErrors[field.key]}
-                    onChange={updateField}
-                  />
-                ))}
+                {section.fields.map((field) => {
+                  const lockedByHeadOffice = field.key.startsWith('billing.') && ratesLocked
+                  return (
+                    <SettingsField
+                      key={field.key}
+                      field={field}
+                      value={draft[field.key]}
+                      disabled={!canManage || saving || lockedByHeadOffice}
+                      hint={lockedByHeadOffice ? 'Controlled by head office' : null}
+                      error={fieldErrors[field.key]}
+                      onChange={updateField}
+                    />
+                  )
+                })}
               </div>
             </section>
           ))}

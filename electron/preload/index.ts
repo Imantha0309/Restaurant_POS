@@ -327,6 +327,34 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('pos:createSale', token, input),
   },
 
+  menu: {
+    categories: (token?: string | null): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('menu:categories', token ?? null),
+    products: (token?: string | null): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('menu:products', token ?? null),
+    createCategory: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:createCategory', token, input),
+    updateCategory: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:updateCategory', token, id, input),
+    archiveCategory: (token: string, id: number, archived: boolean): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:archiveCategory', token, id, archived),
+    createProduct: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:createProduct', token, input),
+    updateProduct: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:updateProduct', token, id, input),
+    archiveProduct: (token: string, id: number, archived: boolean): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:archiveProduct', token, id, archived),
+    setSoldOut: (token: string, id: number, isSoldOut: boolean): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:setSoldOut', token, id, isSoldOut),
+    setPriceOverride: (token: string, id: number, price: number | null): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:setPriceOverride', token, id, price),
+  },
+
+  policies: {
+    list: (token?: string | null): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('policies:list', token ?? null),
+  },
+
   sync: {
     status: (): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:status'),
     connect: (
@@ -335,6 +363,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:connect', token, input),
     disconnect: (token: string): Promise<IpcResult<SyncStatus>> =>
       ipcRenderer.invoke('sync:disconnect', token),
+    now: (token: string): Promise<IpcResult<SyncStatus>> =>
+      ipcRenderer.invoke('sync:now', token),
+    onApplied: (callback: () => void): (() => void) => {
+      const listener = () => callback()
+      ipcRenderer.on('sync:applied', listener)
+      return () => ipcRenderer.removeListener('sync:applied', listener)
+    },
   },
 
   printer: {

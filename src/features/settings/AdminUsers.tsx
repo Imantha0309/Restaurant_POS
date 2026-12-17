@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { usePolicies } from '../../hooks/usePolicies'
 import { getElectronApi, unwrap } from '../../services/ipc'
 import type { PublicUser, RoleInfo } from '../../types/electron-api'
 
@@ -12,6 +13,9 @@ interface AdminUsersProps {
 const EMPTY_FORM = { username: '', fullName: '', password: '', roleKeys: [] as string[] }
 
 export function AdminUsers({ token, canManage }: AdminUsersProps) {
+  const { policies } = usePolicies(token)
+  const lockedByHeadOffice = policies.find((policy) => policy.key === 'staff.manageLocal')?.enabled === false
+  const canEditStaff = canManage && !lockedByHeadOffice
   const [users, setUsers] = useState<PublicUser[] | null>(null)
   const [roles, setRoles] = useState<RoleInfo[] | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -134,7 +138,10 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
     <section className="settings-section">
       <div className="settings-section-head">
         <h2>Users</h2>
-        <p>Staff accounts, their roles, and whether they can sign in.</p>
+        <p>
+          Staff accounts, their roles, and whether they can sign in.
+          {lockedByHeadOffice ? ' Controlled by head office.' : ''}
+        </p>
       </div>
       <div className="settings-admin">
         {error ? <div className="settings-banner settings-banner-error" role="alert">{error}</div> : null}
@@ -144,7 +151,7 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
           <span className="settings-toolbar-meta">
             {users === null ? 'Loading users...' : `${users.length} account${users.length === 1 ? '' : 's'}`}
           </span>
-          {canManage ? (
+          {canEditStaff ? (
             <button
               type="button"
               className="settings-btn"
@@ -155,10 +162,12 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
             >
               {formOpen ? 'Close form' : 'Add user'}
             </button>
+          ) : lockedByHeadOffice ? (
+            <span className="settings-field-desc">Controlled by head office</span>
           ) : null}
         </div>
 
-        {formOpen && canManage ? (
+        {formOpen && canEditStaff ? (
           <form className="settings-form" onSubmit={(event) => void submit(event)}>
             <div className="settings-form-grid">
               <label className="settings-field">
@@ -241,13 +250,26 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
                       <span className={user.isActive ? 'settings-badge settings-badge-on' : 'settings-badge'}>
                         {user.isActive ? 'Active' : 'Inactive'}
                       </span>
+                      {user.origin === 'head_office' ? (
+                        <span className="settings-field-desc"> Head office</span>
+                      ) : null}
+                      {user.renameRequired && user.pendingUsername ? (
+                        <span className="settings-field-desc"> Rename needed (was {user.pendingUsername})</span>
+                      ) : null}
                     </td>
                     {canManage ? (
                       <td>
                         <button
                           type="button"
                           className="settings-btn settings-btn-ghost"
-                          disabled={busyId === user.id}
+                          disabled={busyId === user.id || !canEditStaff || user.origin === 'head_office'}
+                          title={
+                            user.origin === 'head_office'
+                              ? 'Head office accounts can only be changed by head office'
+                              : lockedByHeadOffice
+                                ? 'Controlled by head office'
+                                : undefined
+                          }
                           onClick={() => void toggleActive(user)}
                         >
                           {busyId === user.id ? 'Saving...' : user.isActive ? 'Deactivate' : 'Activate'}

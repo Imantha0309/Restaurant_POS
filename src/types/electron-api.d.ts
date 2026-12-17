@@ -24,6 +24,63 @@ export interface PublicUser {
   fullName: string
   roles: string[]
   isActive: boolean
+  origin?: 'branch' | 'head_office'
+  renameRequired?: boolean
+  pendingUsername?: string | null
+}
+
+export interface MenuCategory {
+  id: number
+  uid: string | null
+  key: string
+  name: string
+  description: string | null
+  sortOrder: number
+  isArchived: boolean
+  origin: 'head_office' | 'local'
+  createdAt: string
+  updatedAt: string
+}
+
+export interface MenuProduct {
+  id: number
+  uid: string
+  sku: string
+  code: string
+  name: string
+  description: string
+  categoryId: number
+  categoryKey: string
+  categoryLabel: string
+  price: number
+  basePrice: number
+  effectivePrice: number
+  priceOverride: number | null
+  costPrice: number
+  image: string
+  imageRef: string | null
+  badge: string | null
+  tags: string[]
+  modifiers: string[]
+  isAvailable: boolean
+  isSoldOut: boolean
+  stockTracked: boolean
+  stockQty: number
+  isArchived: boolean
+  origin: 'head_office' | 'local'
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PolicyView {
+  key: string
+  label: string
+  description: string
+  defaultEnabled: boolean
+  enabled: boolean
+  source: 'branch' | 'default' | 'unconnected'
+  lockedByHeadOffice: boolean
 }
 
 export interface AuditEntry {
@@ -320,10 +377,27 @@ export interface ElectronApi {
   pos: {
     createSale(token: string, input: unknown): Promise<IpcResult<PosSaleRecord>>
   }
+  menu: {
+    categories(token?: string | null): Promise<IpcResult<MenuCategory[]>>
+    products(token?: string | null): Promise<IpcResult<MenuProduct[]>>
+    createCategory(token: string, input: unknown): Promise<IpcResult<MenuCategory>>
+    updateCategory(token: string, id: number, input: unknown): Promise<IpcResult<MenuCategory>>
+    archiveCategory(token: string, id: number, archived: boolean): Promise<IpcResult<MenuCategory>>
+    createProduct(token: string, input: unknown): Promise<IpcResult<MenuProduct>>
+    updateProduct(token: string, id: number, input: unknown): Promise<IpcResult<MenuProduct>>
+    archiveProduct(token: string, id: number, archived: boolean): Promise<IpcResult<MenuProduct>>
+    setSoldOut(token: string, id: number, isSoldOut: boolean): Promise<IpcResult<MenuProduct>>
+    setPriceOverride(token: string, id: number, price: number | null): Promise<IpcResult<MenuProduct>>
+  }
+  policies: {
+    list(token?: string | null): Promise<IpcResult<PolicyView[]>>
+  }
   sync: {
     status(): Promise<IpcResult<SyncStatus>>
     connect(token: string, input: { serverUrl: string; code: string }): Promise<IpcResult<SyncStatus>>
     disconnect(token: string): Promise<IpcResult<SyncStatus>>
+    now(token: string): Promise<IpcResult<SyncStatus>>
+    onApplied(callback: () => void): () => void
   }
   printer: {
     printReceipt(input: {

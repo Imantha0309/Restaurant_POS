@@ -1,6 +1,7 @@
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
+import { assertPolicy } from './policy-service'
 import {
   requirePermission as requireContextPermission,
   type ActorContext,
@@ -81,6 +82,7 @@ export function setFeatureEnabled(
   actor: ActorContext,
 ): FeatureDefinition {
   requireContextPermission(actor, 'features.manage')
+  assertPolicy('features.manageLocal')
 
   const features = listFeatures()
   const target = features.find((feature) => feature.key === key)
@@ -126,6 +128,7 @@ export function setFeatureEnabled(
 
 export function applyPreset(presetKey: string, actor: ActorContext): FeatureDefinition[] {
   requireContextPermission(actor, 'features.manage')
+  assertPolicy('features.manageLocal')
 
   const preset = sqliteAdapter.queryOne<{ key: string; name: string }>(
     'SELECT key, name FROM preset_definitions WHERE key = ?',
