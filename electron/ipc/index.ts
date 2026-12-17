@@ -25,6 +25,23 @@ import { assignRoleToUser, listPermissions, listRoles } from '../services/rbac-s
 import { createPosSale } from '../services/pos-sales-service'
 import { connectSync, disconnectSync, getSyncStatus, scheduleSyncSoon } from '../services/sync-service'
 import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
+import {
+  createAvailability,
+  createPosition,
+  createStaff,
+  listAvailability,
+  listPositions,
+  listStaff,
+  previewAvailability,
+  previewPositions,
+  previewStaff,
+  removeAvailability,
+  removePosition,
+  removeStaff,
+  updateAvailability,
+  updatePosition,
+  updateStaff,
+} from '../services/staff-service'
 import { sqliteAdapter } from '../services/database-adapter'
 import { getSettings, updateSettings } from '../services/settings-service'
 import { registerTablesIpcHandlers } from './tables-handlers'
@@ -262,6 +279,67 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('inventory:remove', (_event, token: unknown, id: unknown) =>
     handleIpc(() => removeInventoryItem(id, requirePermission(token, 'inventory.manage'))),
   )
+
+  ipcMain.handle('staff:positions', (_event, token: unknown) =>
+    handleIpc(() => listPositions(requirePermission(token, 'staff.view'))),
+  )
+
+  ipcMain.handle('staff:positions:preview', () =>
+    handleIpc(() => previewPositions()),
+  )
+
+  ipcMain.handle('staff:position:create', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => createPosition(input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:position:update', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => updatePosition(id, input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:position:remove', (_event, token: unknown, id: unknown) =>
+    handleIpc(() => removePosition(id, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:list', (_event, token: unknown) =>
+    handleIpc(() => listStaff(requirePermission(token, 'staff.view'))),
+  )
+
+  ipcMain.handle('staff:preview', () =>
+    handleIpc(() => previewStaff()),
+  )
+
+  ipcMain.handle('staff:create', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => createStaff(input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:update', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => updateStaff(id, input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:remove', (_event, token: unknown, id: unknown) =>
+    handleIpc(() => removeStaff(id, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:availability:list', (_event, token: unknown) =>
+    handleIpc(() => listAvailability(requirePermission(token, 'staff.view'))),
+  )
+
+  ipcMain.handle('staff:availability:preview', () =>
+    handleIpc(() => previewAvailability()),
+  )
+
+  ipcMain.handle('staff:availability:create', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => createAvailability(input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:availability:update', (_event, token: unknown, id: unknown, input: unknown) =>
+    handleIpc(() => updateAvailability(id, input, requirePermission(token, 'staff.manage'))),
+  )
+
+  ipcMain.handle('staff:availability:remove', (_event, token: unknown, id: unknown) =>
+    handleIpc(() => removeAvailability(id, requirePermission(token, 'staff.manage'))),
+  )
+
   ipcMain.handle('pos:createSale', (_event, token: unknown, input: unknown) =>
     handleIpc(() => {
       const actor = requirePermission(token, 'pos.access')

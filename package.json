@@ -32,6 +32,7 @@
     "test:tables": "npm run electron:compile && node scripts/run-tables-test.cjs",
     "test:pos": "npm run electron:compile && node scripts/run-pos-sales-test.cjs",
     "test:inventory": "npm run electron:compile && node scripts/run-inventory-test.cjs",
+    "test:staff": "npm run electron:compile && node scripts/run-staff-test.cjs",
     "test:sync": "npm run electron:compile && node scripts/run-sync-test.cjs",
     "test:settings": "npm run electron:compile && node scripts/run-settings-test.cjs",
     "test:settings:ui": "npm run electron:build && electron scripts/settings-ui-qa.cjs",

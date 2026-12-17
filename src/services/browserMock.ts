@@ -7,7 +7,7 @@
  * the desktop backend.
  */
 
-import type { ElectronApi, AuthIdentity, IpcResult } from '../types/electron-api'
+import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, PositionRecord, StaffRecord } from '../types/electron-api'
 import type { TablesSnapshot } from '../features/tables/types'
 import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 
@@ -127,6 +127,138 @@ function writeInventory(items: StoredInventoryItem[]): void {
 
 function nextId(items: Array<{ id: number }>): number {
   return items.reduce((max, item) => Math.max(max, item.id), 0) + 1
+}
+
+// Staff directory demo storage (positions, staff, availability shifts).
+const STAFF_KEY = 'mock_staff'
+const POSITIONS_KEY = 'mock_positions'
+const AVAILABILITY_KEY = 'mock_staff_availability'
+
+interface StoredPosition {
+  id: number
+  name: string
+  description: string
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+interface StoredStaff {
+  id: number
+  name: string
+  email: string | null
+  phone: string
+  positionId: number | null
+  branch: string
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+interface StoredAvailability {
+  id: number
+  staffId: number
+  dayOfWeek: number
+  startTime: string
+  endTime: string
+  createdAt: string
+  updatedAt: string
+}
+
+const DEMO_POSITIONS: StoredPosition[] = [
+  { id: 1, name: 'Waiter', description: 'Serves customers', sortOrder: 1, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 2, name: 'Cook', description: 'Prepares food', sortOrder: 2, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+]
+
+const DEMO_STAFF: StoredStaff[] = [
+  { id: 1, name: 'Alice Perera', email: 'alice@example.com', phone: '0771111111', positionId: 1, branch: 'Main Branch', active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 2, name: 'Nuwan Silva', email: null, phone: '0772222222', positionId: 2, branch: 'Main Branch', active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+]
+
+const DEMO_AVAILABILITY: StoredAvailability[] = [
+  { id: 1, staffId: 1, dayOfWeek: 0, startTime: '09:00', endTime: '17:00', createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 2, staffId: 1, dayOfWeek: 1, startTime: '09:00', endTime: '17:00', createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 3, staffId: 2, dayOfWeek: 0, startTime: '12:00', endTime: '21:00', createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+]
+
+function readStaffStore(): StoredStaff[] {
+  const stored = readJson<StoredStaff[] | null>(STAFF_KEY, null)
+  if (stored && Array.isArray(stored)) return stored
+  writeJson(STAFF_KEY, DEMO_STAFF)
+  return DEMO_STAFF.map((s) => ({ ...s }))
+}
+
+function writeStaffStore(items: StoredStaff[]): void {
+  writeJson(STAFF_KEY, items)
+}
+
+function readPositionStore(): StoredPosition[] {
+  const stored = readJson<StoredPosition[] | null>(POSITIONS_KEY, null)
+  if (stored && Array.isArray(stored)) return stored
+  writeJson(POSITIONS_KEY, DEMO_POSITIONS)
+  return DEMO_POSITIONS.map((p) => ({ ...p }))
+}
+
+function writePositionStore(items: StoredPosition[]): void {
+  writeJson(POSITIONS_KEY, items)
+}
+
+function readAvailabilityStore(): StoredAvailability[] {
+  const stored = readJson<StoredAvailability[] | null>(AVAILABILITY_KEY, null)
+  if (stored && Array.isArray(stored)) return stored
+  writeJson(AVAILABILITY_KEY, DEMO_AVAILABILITY)
+  return DEMO_AVAILABILITY.map((a) => ({ ...a }))
+}
+
+function writeAvailabilityStore(items: StoredAvailability[]): void {
+  writeJson(AVAILABILITY_KEY, items)
+}
+
+function toPositionRecord(p: StoredPosition): PositionRecord {
+  return {
+    id: p.id,
+    uid: null,
+    name: p.name,
+    description: p.description,
+    sortOrder: p.sortOrder,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  }
+}
+
+function toStaffRecord(s: StoredStaff): StaffRecord {
+  return {
+    id: s.id,
+    uid: null,
+    name: s.name,
+    email: s.email,
+    phone: s.phone,
+    positionId: s.positionId,
+    branch: s.branch,
+    active: s.active,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt,
+  }
+}
+
+function toAvailabilityRecord(a: StoredAvailability, staffName: string | null): AvailabilityRecord {
+  return {
+    id: a.id,
+    uid: null,
+    staffId: a.staffId,
+    staffName,
+    dayOfWeek: a.dayOfWeek,
+    startTime: a.startTime,
+    endTime: a.endTime,
+    createdAt: a.createdAt,
+    updatedAt: a.updatedAt,
+  }
+}
+
+function staffNameFor(id: number): string | null {
+  const staff = readStaffStore()
+  const found = staff.find((s) => s.id === id)
+  return found ? found.name : null
 }
 
 function touchSummary(snapshot: TablesSnapshot): void {
@@ -462,6 +594,246 @@ export const browserMock: ElectronApi = {
       if (!items.some((i) => i.id === itemId)) return fail('Stock item not found.')
       writeInventory(items.filter((i) => i.id !== itemId))
       return ok({ deleted: true, id: itemId })
+    },
+  },
+
+  staff: {
+    async list() {
+      return ok(readStaffStore().map(toStaffRecord))
+    },
+    async preview() {
+      return ok(readStaffStore().map(toStaffRecord))
+    },
+    async create(_token: string, input: unknown) {
+      const v = (input ?? {}) as Record<string, unknown>
+      const name = String(v.name ?? '').trim()
+      if (!name) return fail('Name is required.')
+      const staff = readStaffStore()
+      if (v.email !== null && v.email !== undefined && v.email !== '') {
+        if (typeof v.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) {
+          return fail('Email must be a valid email address.')
+        }
+      }
+      const email = typeof v.email === 'string' && v.email.trim() !== '' ? v.email.trim() : null
+      if (email !== null && staff.some((s) => s.email !== null && s.email.toLowerCase() === email.toLowerCase())) {
+        return fail(`Email "${email}" is already in use.`)
+      }
+      let positionId: number | null = null
+      if (v.positionId !== null && v.positionId !== undefined && v.positionId !== '') {
+        if (typeof v.positionId !== 'number') return fail('Position id must be a whole number.')
+        if (!readPositionStore().some((p) => p.id === v.positionId)) {
+          return fail('Position not found.')
+        }
+        positionId = v.positionId
+      }
+      const branch = String(v.branch ?? '').trim()
+      if (branch !== '' && branch !== 'Main Branch') return fail(`Unknown branch "${branch}".`)
+      const now = new Date().toISOString()
+      const item: StoredStaff = {
+        id: nextId(staff),
+        name,
+        email,
+        phone: String(v.phone ?? '').trim(),
+        positionId,
+        branch,
+        active: v.active !== false,
+        createdAt: now,
+        updatedAt: now,
+      }
+      writeStaffStore([...staff, item])
+      return ok(toStaffRecord(item))
+    },
+    async update(_token: string, id: unknown, input: unknown) {
+      const itemId = Number(id)
+      const staff = readStaffStore()
+      const idx = staff.findIndex((s) => s.id === itemId)
+      if (idx < 0) return fail('Staff member not found.')
+      const v = (input ?? {}) as Record<string, unknown>
+      const name = String(v.name ?? '').trim()
+      if (!name) return fail('Name is required.')
+      if (v.email !== null && v.email !== undefined && v.email !== '') {
+        if (typeof v.email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) {
+          return fail('Email must be a valid email address.')
+        }
+      }
+      const email = typeof v.email === 'string' && v.email.trim() !== '' ? v.email.trim() : null
+      if (email !== null && staff.some((s) => s.id !== itemId && s.email !== null && s.email.toLowerCase() === email.toLowerCase())) {
+        return fail(`Email "${email}" is already in use.`)
+      }
+      let positionId: number | null = null
+      if (v.positionId !== null && v.positionId !== undefined && v.positionId !== '') {
+        if (typeof v.positionId !== 'number') return fail('Position id must be a whole number.')
+        if (!readPositionStore().some((p) => p.id === v.positionId)) {
+          return fail('Position not found.')
+        }
+        positionId = v.positionId
+      }
+      const branch = String(v.branch ?? '').trim()
+      if (branch !== '' && branch !== 'Main Branch') return fail(`Unknown branch "${branch}".`)
+      const updated: StoredStaff = {
+        ...staff[idx],
+        name,
+        email,
+        phone: String(v.phone ?? '').trim(),
+        positionId,
+        branch,
+        active: v.active !== false,
+        updatedAt: new Date().toISOString(),
+      }
+      const next = [...staff]
+      next[idx] = updated
+      writeStaffStore(next)
+      return ok(toStaffRecord(updated))
+    },
+    async remove(_token: string, id: unknown) {
+      const itemId = Number(id)
+      const staff = readStaffStore()
+      if (!staff.some((s) => s.id === itemId)) return fail('Staff member not found.')
+      writeStaffStore(staff.filter((s) => s.id !== itemId))
+      // Availability shifts belong to the staff member; remove them too.
+      writeAvailabilityStore(readAvailabilityStore().filter((a) => a.staffId !== itemId))
+      return ok({ deleted: true, id: itemId })
+    },
+    positions: {
+      async list() {
+        return ok(readPositionStore().map(toPositionRecord))
+      },
+      async preview() {
+        return ok(readPositionStore().map(toPositionRecord))
+      },
+      async create(_token: string, input: unknown) {
+        const v = (input ?? {}) as Record<string, unknown>
+        const name = String(v.name ?? '').trim()
+        if (!name) return fail('Name is required.')
+        const positions = readPositionStore()
+        if (positions.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+          return fail(`Position "${name}" is already in use.`)
+        }
+        const now = new Date().toISOString()
+        const item: StoredPosition = {
+          id: nextId(positions),
+          name,
+          description: String(v.description ?? '').trim(),
+          sortOrder: typeof v.sortOrder === 'number' ? v.sortOrder : 0,
+          createdAt: now,
+          updatedAt: now,
+        }
+        writePositionStore([...positions, item])
+        return ok(toPositionRecord(item))
+      },
+      async update(_token: string, id: unknown, input: unknown) {
+        const itemId = Number(id)
+        const positions = readPositionStore()
+        const idx = positions.findIndex((p) => p.id === itemId)
+        if (idx < 0) return fail('Position not found.')
+        const v = (input ?? {}) as Record<string, unknown>
+        const name = String(v.name ?? '').trim()
+        if (!name) return fail('Name is required.')
+        if (positions.some((p) => p.id !== itemId && p.name.toLowerCase() === name.toLowerCase())) {
+          return fail(`Position "${name}" is already in use.`)
+        }
+        const updated: StoredPosition = {
+          ...positions[idx],
+          name,
+          description: String(v.description ?? '').trim(),
+          sortOrder: typeof v.sortOrder === 'number' ? v.sortOrder : 0,
+          updatedAt: new Date().toISOString(),
+        }
+        const next = [...positions]
+        next[idx] = updated
+        writePositionStore(next)
+        return ok(toPositionRecord(updated))
+      },
+      async remove(_token: string, id: unknown) {
+        const itemId = Number(id)
+        const positions = readPositionStore()
+        if (!positions.some((p) => p.id === itemId)) return fail('Position not found.')
+        // Staff keep their row; the position link is cleared first.
+        const staff = readStaffStore().map((s) => (s.positionId === itemId ? { ...s, positionId: null } : s))
+        writeStaffStore(staff)
+        writePositionStore(positions.filter((p) => p.id !== itemId))
+        return ok({ deleted: true, id: itemId })
+      },
+    },
+    availability: {
+      async list() {
+        return ok(readAvailabilityStore().map((a) => toAvailabilityRecord(a, staffNameFor(a.staffId))))
+      },
+      async preview() {
+        return ok(readAvailabilityStore().map((a) => toAvailabilityRecord(a, staffNameFor(a.staffId))))
+      },
+      async create(_token: string, input: unknown) {
+        const v = (input ?? {}) as Record<string, unknown>
+        const staffId = Number(v.staffId)
+        const dayOfWeek = Number(v.dayOfWeek)
+        const startTime = String(v.startTime ?? '').trim()
+        const endTime = String(v.endTime ?? '').trim()
+        if (!Number.isInteger(staffId) || staffId <= 0) return fail('A valid staff id is required.')
+        if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+          return fail('Day of week must be 0 (Monday) to 6 (Sunday).')
+        }
+        if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime) || startTime >= endTime) {
+          return fail('Start time must be before end time (HH:MM).')
+        }
+        const staff = readStaffStore()
+        if (!staff.some((s) => s.id === staffId)) return fail('Staff member not found.')
+        const avail = readAvailabilityStore()
+        if (avail.some((a) => a.staffId === staffId && a.dayOfWeek === dayOfWeek)) {
+          return fail('This staff member already has a shift for that day.')
+        }
+        const now = new Date().toISOString()
+        const item: StoredAvailability = {
+          id: nextId(avail),
+          staffId,
+          dayOfWeek,
+          startTime,
+          endTime,
+          createdAt: now,
+          updatedAt: now,
+        }
+        writeAvailabilityStore([...avail, item])
+        return ok(toAvailabilityRecord(item, staffNameFor(item.staffId)))
+      },
+      async update(_token: string, id: unknown, input: unknown) {
+        const itemId = Number(id)
+        const avail = readAvailabilityStore()
+        const idx = avail.findIndex((a) => a.id === itemId)
+        if (idx < 0) return fail('Availability entry not found.')
+        const v = (input ?? {}) as Record<string, unknown>
+        const staffId = Number(v.staffId)
+        const dayOfWeek = Number(v.dayOfWeek)
+        const startTime = String(v.startTime ?? '').trim()
+        const endTime = String(v.endTime ?? '').trim()
+        if (!Number.isInteger(staffId) || staffId <= 0) return fail('A valid staff id is required.')
+        if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek > 6) {
+          return fail('Day of week must be 0 (Monday) to 6 (Sunday).')
+        }
+        if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime) || startTime >= endTime) {
+          return fail('Start time must be before end time (HH:MM).')
+        }
+        if (avail.some((a) => a.id !== itemId && a.staffId === staffId && a.dayOfWeek === dayOfWeek)) {
+          return fail('This staff member already has a shift for that day.')
+        }
+        const updated: StoredAvailability = {
+          ...avail[idx],
+          staffId,
+          dayOfWeek,
+          startTime,
+          endTime,
+          updatedAt: new Date().toISOString(),
+        }
+        const next = [...avail]
+        next[idx] = updated
+        writeAvailabilityStore(next)
+        return ok(toAvailabilityRecord(updated, staffNameFor(updated.staffId)))
+      },
+      async remove(_token: string, id: unknown) {
+        const itemId = Number(id)
+        const avail = readAvailabilityStore()
+        if (!avail.some((a) => a.id === itemId)) return fail('Availability entry not found.')
+        writeAvailabilityStore(avail.filter((a) => a.id !== itemId))
+        return ok({ deleted: true, id: itemId })
+      },
     },
   },
 

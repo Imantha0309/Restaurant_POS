@@ -120,6 +120,63 @@ export interface InventoryItemInput {
   reorderLevel: number
 }
 
+export interface PositionRecord {
+  id: number
+  uid: string | null
+  name: string
+  description: string
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PositionInput {
+  name: string
+  description: string
+  sortOrder: number
+}
+
+export interface StaffRecord {
+  id: number
+  uid: string | null
+  name: string
+  email: string | null
+  phone: string
+  positionId: number | null
+  branch: string
+  active: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StaffInput {
+  name: string
+  email: string | null
+  phone: string
+  positionId: number | null
+  branch: string
+  active: boolean
+}
+
+export interface AvailabilityRecord {
+  id: number
+  uid: string | null
+  staffId: number
+  staffName: string | null
+  dayOfWeek: number
+  startTime: string
+  endTime: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AvailabilityInput {
+  staffId: number
+  dayOfWeek: number
+  startTime: string
+  endTime: string
+}
+
 export interface SyncStatus {
   connected: boolean
   serverUrl: string | null
@@ -238,6 +295,27 @@ export interface ElectronApi {
     create(token: string, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     update(token: string, id: number, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+  }
+  staff: {
+    list(token: string): Promise<IpcResult<StaffRecord[]>>
+    preview(): Promise<IpcResult<StaffRecord[]>>
+    create(token: string, input: unknown): Promise<IpcResult<StaffRecord>>
+    update(token: string, id: number, input: unknown): Promise<IpcResult<StaffRecord>>
+    remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    positions: {
+      list(token: string): Promise<IpcResult<PositionRecord[]>>
+      preview(): Promise<IpcResult<PositionRecord[]>>
+      create(token: string, input: unknown): Promise<IpcResult<PositionRecord>>
+      update(token: string, id: number, input: unknown): Promise<IpcResult<PositionRecord>>
+      remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    }
+    availability: {
+      list(token: string): Promise<IpcResult<AvailabilityRecord[]>>
+      preview(): Promise<IpcResult<AvailabilityRecord[]>>
+      create(token: string, input: unknown): Promise<IpcResult<AvailabilityRecord>>
+      update(token: string, id: number, input: unknown): Promise<IpcResult<AvailabilityRecord>>
+      remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    }
   }
   pos: {
     createSale(token: string, input: unknown): Promise<IpcResult<PosSaleRecord>>

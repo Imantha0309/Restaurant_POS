@@ -161,6 +161,43 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('inventory:remove', token, id),
   },
 
+  staff: {
+    list: (token: string): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('staff:list', token),
+    preview: (): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('staff:preview'),
+    create: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('staff:create', token, input),
+    update: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('staff:update', token, id, input),
+    remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
+      ipcRenderer.invoke('staff:remove', token, id),
+    positions: {
+      list: (token: string): Promise<IpcResult<unknown[]>> =>
+        ipcRenderer.invoke('staff:positions', token),
+      preview: (): Promise<IpcResult<unknown[]>> =>
+        ipcRenderer.invoke('staff:positions:preview'),
+      create: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+        ipcRenderer.invoke('staff:position:create', token, input),
+      update: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+        ipcRenderer.invoke('staff:position:update', token, id, input),
+      remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
+        ipcRenderer.invoke('staff:position:remove', token, id),
+    },
+    availability: {
+      list: (token: string): Promise<IpcResult<unknown[]>> =>
+        ipcRenderer.invoke('staff:availability:list', token),
+      preview: (): Promise<IpcResult<unknown[]>> =>
+        ipcRenderer.invoke('staff:availability:preview'),
+      create: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+        ipcRenderer.invoke('staff:availability:create', token, input),
+      update: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+        ipcRenderer.invoke('staff:availability:update', token, id, input),
+      remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
+        ipcRenderer.invoke('staff:availability:remove', token, id),
+    },
+  },
+
   tables: {
     list: (token: string): Promise<IpcResult<TablesSnapshot>> =>
       ipcRenderer.invoke('tables:list', token),

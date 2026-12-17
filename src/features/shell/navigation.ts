@@ -30,6 +30,7 @@ export type AppView =
   | 'products'
   | 'customers'
   | 'inventory'
+  | 'staff'
   | 'reports'
   | 'settings'
   | 'coming-soon'
@@ -62,6 +63,7 @@ export const ROUTE_PATHS = {
   products: '/products',
   customers: '/customers',
   inventory: '/inventory',
+  staff: '/staff',
   reports: '/reports',
   settings: '/settings',
   reservations: '/tables/reservations',
@@ -177,6 +179,16 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         permission: 'pos.access',
         view: 'pos',
         implemented: false,
+      },
+      {
+        key: 'staff',
+        label: 'Staff',
+        path: ROUTE_PATHS.staff,
+        icon: UserRound,
+        featureKey: 'staff',
+        permission: 'staff.view',
+        view: 'staff',
+        implemented: true,
       },
     ],
   },
@@ -411,6 +423,10 @@ export function resolveRoute(pathname: string, search = ''): ResolvedRoute {
     return { view: 'inventory', module: null }
   }
 
+  if (pathname === ROUTE_PATHS.staff) {
+    return { view: 'staff', module: null }
+  }
+
   if (pathname === ROUTE_PATHS.reports) {
     return { view: 'reports', module: null }
   }
@@ -441,6 +457,8 @@ export function pathForView(view: AppView, module?: string | null): string {
       return ROUTE_PATHS.customers
     case 'inventory':
       return ROUTE_PATHS.inventory
+    case 'staff':
+      return ROUTE_PATHS.staff
     case 'reports':
       return ROUTE_PATHS.reports
     case 'settings':

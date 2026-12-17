@@ -28,6 +28,7 @@ const ReportsPage = lazy(() => import('../reports/ReportsPage').then((m) => ({ d
 const TablesPage = lazy(() => import('../tables/TablesPage').then((m) => ({ default: m.TablesPage })))
 const SettingsPage = lazy(() => import('../settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const DeliveryOrdersPage = lazy(() => import('../delivery/DeliveryOrdersPage').then((m) => ({ default: m.DeliveryOrdersPage })))
+const StaffPage = lazy(() => import('../staff/StaffPage').then((m) => ({ default: m.StaffPage })))
 
 /** Screens that need a feature flag and a permission. */
 const GATES: Partial<Record<AppView, { feature: string; permission: string; label: string }>> = {
@@ -37,6 +38,7 @@ const GATES: Partial<Record<AppView, { feature: string; permission: string; labe
   products: { feature: 'menu_management', permission: 'menu.view', label: 'Menu Management' },
   customers: { feature: 'customers', permission: 'customers.view', label: 'Customers' },
   inventory: { feature: 'inventory', permission: 'inventory.view', label: 'Inventory / Stock' },
+  staff: { feature: 'staff', permission: 'staff.view', label: 'Staff' },
   reports: { feature: 'reports_analytics', permission: 'reports.view', label: 'Reports & Analytics' },
   settings: { feature: 'settings', permission: 'settings.view', label: 'Settings' },
 }
@@ -50,6 +52,7 @@ const DEMO_PERMISSIONS = [
   'kitchen.view',
   'menu.view',
   'inventory.view',
+  'staff.view',
   'suppliers.view',
   'customers.view',
   'cash.view',
@@ -170,6 +173,7 @@ export function AppShell() {
   const productsPage = gated('products', <ProductsPage />)
   const customersPage = gated('customers', <CustomersPage token={token} identity={identity} onNavigate={navigate} />)
   const inventoryPage = gated('inventory', <InventoryPage token={token} identity={identity} />)
+  const staffPage = gated('staff', <StaffPage token={token} identity={identity} />)
   const reportsPage = gated('reports', <ReportsPage token={token} identity={identity} />)
   const settingsPage = gated(
     'settings',
@@ -234,6 +238,7 @@ export function AppShell() {
                 <Route path="/products" element={productsPage} />
                 <Route path="/customers" element={customersPage} />
                 <Route path="/inventory" element={inventoryPage} />
+                <Route path="/staff" element={staffPage} />
                 <Route path="/reports" element={reportsPage} />
                 <Route path="/delivery-orders" element={deliveryOrdersPage} />
                 <Route path="/settings" element={settingsPage} />
