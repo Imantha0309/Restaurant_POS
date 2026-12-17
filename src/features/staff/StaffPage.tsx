@@ -74,6 +74,7 @@ export function StaffPage({ token, identity }: StaffPageProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [selectedStaff, setSelectedStaff] = useState<StaffRecord | null>(null)
 
   const isDemoMode = usingBrowserMock()
   const canManage = isDemoMode || (token !== null && (identity?.permissions.includes('staff.manage') ?? false))
@@ -362,6 +363,14 @@ export function StaffPage({ token, identity }: StaffPageProps) {
     }
   }
 
+  const handleStaffSelect = (item: StaffRecord) => {
+    setSelectedStaff(item)
+  }
+
+  const closeStaffProfile = () => {
+    setSelectedStaff(null)
+  }
+
   return (
     <div className="staff-page">
       <header className="staff-header staff-header-row">
@@ -473,7 +482,7 @@ export function StaffPage({ token, identity }: StaffPageProps) {
               staff.length === 0 ? (
                 <tr><td colSpan={7} className="staff-empty">No staff members yet.</td></tr>
               ) : staff.map((item) => (
-                <tr key={item.id}>
+                <tr key={item.id} onClick={() => handleStaffSelect(item)} style={{ cursor: 'pointer' }}>
                   <td>{item.name}</td>
                   <td>{item.email ?? '—'}</td>
                   <td>{item.phone || '—'}</td>
@@ -666,6 +675,64 @@ export function StaffPage({ token, identity }: StaffPageProps) {
               <button type="button" className="staff-action primary" onClick={() => void saveAvailability()} disabled={savingAvailability}>
                 {savingAvailability ? 'Saving...' : editingAvailability ? 'Save changes' : 'Add shift'}
               </button>
+            </footer>
+          </div>
+        </div>
+      ) : null}
+
+      {selectedStaff ? (
+        <div className="staff-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Staff profile - ${selectedStaff.name}`}>
+          <div className="staff-modal staff-modal-wide">
+            <header className="staff-modal-head">
+              <div>
+                <h2>Staff Profile</h2>
+                <p>Employee details</p>
+              </div>
+              <button type="button" className="staff-action ghost" onClick={closeStaffProfile}>Close</button>
+            </header>
+            
+            <div className="staff-profile-content">
+              <div className="staff-profile-image">
+                <AppIcon name="user" size={64} />
+              </div>
+              <div className="staff-profile-details">
+                <div className="staff-profile-field">
+                  <span>Name</span>
+                  <strong>{selectedStaff.name}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Email</span>
+                  <strong>{selectedStaff.email ?? 'Not provided'}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Phone</span>
+                  <strong>{selectedStaff.phone}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Position</span>
+                  <strong>{selectedStaff.positionId != null ? (positions.find((p) => p.id === selectedStaff.positionId)?.name ?? '—') : 'No position'}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Branch</span>
+                  <strong>{selectedStaff.branch}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Status</span>
+                  <strong>{selectedStaff.active ? 'Active' : 'Inactive'}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Joined on</span>
+                  <strong>{selectedStaff.createdAt ? new Date(selectedStaff.createdAt).toLocaleDateString() : '—'}</strong>
+                </div>
+                <div className="staff-profile-field">
+                  <span>Last updated</span>
+                  <strong>{selectedStaff.updatedAt ? new Date(selectedStaff.updatedAt).toLocaleDateString() : '—'}</strong>
+                </div>
+              </div>
+            </div>
+            
+            <footer className="staff-modal-foot">
+              <button type="button" className="staff-action ghost" onClick={closeStaffProfile}>Close</button>
             </footer>
           </div>
         </div>

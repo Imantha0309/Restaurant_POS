@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { AppIcon } from '../../components/common/AppIcon'
 import { FILTER_CHIPS } from '../pos/data/sampleData'
 import { filterProducts } from '../pos/filterProducts'
 import { resolveMenuImage } from '../pos/menuImages'
@@ -296,6 +297,23 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
                 </table>
               </div>
             </section>
+          ) : !loading ? (
+            <div className="products-manage-empty" aria-label="No menu items to manage">
+              <div className="products-manage-empty-icon">
+                <AppIcon name="archive" size={32} />
+              </div>
+              <strong>No menu items to manage</strong>
+              <span>Add branch-local items to start managing your menu.</span>
+              {canAddLocal && (
+                <button type="button" className="products-add-btn" onClick={() => setAddOpen(true)}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  Add First Item
+                </button>
+              )}
+            </div>
           ) : null}
         </div>
       </div>

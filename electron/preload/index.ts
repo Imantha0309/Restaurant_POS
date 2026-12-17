@@ -5,7 +5,6 @@ import type {
   CustomerRecord,
   DiningTableRecord,
   ReservationRecord,
-  TableOrderRecord,
   TablesSnapshot,
   UnmergeResult,
   ZoneRecord,
@@ -63,12 +62,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       fullName: string
       password: string
     }): Promise<IpcResult<AuthIdentity>> => ipcRenderer.invoke('auth:setupOwner', input),
-    login: (username: string, password: string): Promise<IpcResult<{ token: string; identity: AuthIdentity }>> =>
-      ipcRenderer.invoke('auth:login', username, password),
-    logout: (token: string): Promise<IpcResult<{ signedOut: boolean }>> =>
-      ipcRenderer.invoke('auth:logout', token),
-    session: (token: string): Promise<IpcResult<AuthIdentity>> =>
-      ipcRenderer.invoke('auth:session', token),
+    login: (username: string, password: string): Promise<IpcResult<{ token: string; identity: AuthIdentity }>> => ipcRenderer.invoke('auth:login', username, password),
+    logout: (token: string): Promise<IpcResult<{ signedOut: boolean }>> => ipcRenderer.invoke('auth:logout', token),
+    session: (token: string): Promise<IpcResult<AuthIdentity>> => ipcRenderer.invoke('auth:session', token),
     listUsers: (token: string): Promise<IpcResult<Array<{
       id: number
       username: string
@@ -79,14 +75,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     createUser: (
       token: string,
       input: { username: string; fullName: string; password: string; roleKeys: string[] },
-    ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> =>
-      ipcRenderer.invoke('auth:createUser', token, input),
+    ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> => ipcRenderer.invoke('auth:createUser', token, input),
     setUserActive: (
       token: string,
       userId: number,
       isActive: boolean,
-    ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> =>
-      ipcRenderer.invoke('auth:setUserActive', token, userId, isActive),
+    ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> => ipcRenderer.invoke('auth:setUserActive', token, userId, isActive),
   },
 
   rbac: {
@@ -139,8 +133,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       validated: boolean
       createdAt: string
     }>> => ipcRenderer.invoke('backup:create', token),
-    list: (token: string): Promise<IpcResult<unknown[]>> =>
-      ipcRenderer.invoke('backup:list', token),
+    list: (token: string): Promise<IpcResult<unknown[]>> => ipcRenderer.invoke('backup:list', token),
     restore: (
       token: string,
       filePath: string,
@@ -151,8 +144,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   inventory: {
     list: (token: string): Promise<IpcResult<unknown[]>> =>
       ipcRenderer.invoke('inventory:list', token),
-    preview: (): Promise<IpcResult<unknown[]>> =>
-      ipcRenderer.invoke('inventory:preview'),
+    preview: (): Promise<IpcResult<unknown[]>> => ipcRenderer.invoke('inventory:preview'),
     create: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
       ipcRenderer.invoke('inventory:create', token, input),
     update: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
@@ -198,6 +190,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
 
+  customers: {
+    list: (token: string): Promise<IpcResult<CustomerRecord[]>> =>
+      ipcRenderer.invoke('customers:list', token),
+    create: (token: string, input: {
+      name: string
+      phone: string | null
+      email: string | null
+      notes: string | null
+    }): Promise<IpcResult<{ id: number; name: string; phone: string | null; email: string | null; notes: string | null }>> =>
+      ipcRenderer.invoke('customers:create', token, input),
+    get: (token: string, id: number): Promise<IpcResult<CustomerRecord>> =>
+      ipcRenderer.invoke('customers:get', token, id),
+    update: (
+      token: string,
+      id: number,
+      input: Partial<{
+        name: string
+        phone: string | null
+        email: string | null
+        notes: string | null
+      }>,
+    ): Promise<IpcResult<CustomerRecord>> =>
+      ipcRenderer.invoke('customers:update', token, id, input),
+    remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean }>> =>
+      ipcRenderer.invoke('customers:remove', token, id),
+  },
+
   tables: {
     list: (token: string): Promise<IpcResult<TablesSnapshot>> =>
       ipcRenderer.invoke('tables:list', token),
@@ -227,7 +246,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteZone: (token: string, zoneId: number): Promise<IpcResult<{ deleted: boolean }>> =>
       ipcRenderer.invoke('tables:deleteZone', token, zoneId),
     archiveZone: (token: string, zoneId: number, archived: boolean): Promise<IpcResult<ZoneRecord>> =>
-      ipcRenderer.invoke('tables:archiveZone', token, zoneId, archived),
+      ipcRenderer.invoke('tables:archiveZone', token, zoneId),
     assignWaiter: (
       token: string,
       tableId: number,
@@ -363,8 +382,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:connect', token, input),
     disconnect: (token: string): Promise<IpcResult<SyncStatus>> =>
       ipcRenderer.invoke('sync:disconnect', token),
-    now: (token: string): Promise<IpcResult<SyncStatus>> =>
-      ipcRenderer.invoke('sync:now', token),
+    now: (token: string): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:now', token),
     onApplied: (callback: () => void): (() => void) => {
       const listener = () => callback()
       ipcRenderer.on('sync:applied', listener)

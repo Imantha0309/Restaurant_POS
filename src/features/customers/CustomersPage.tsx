@@ -38,6 +38,9 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
   const { customers, reservations, orders, loading, error, reload } = useCustomers(token)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [isAddingCustomer, setIsAddingCustomer] = useState(false)
+  const [formName, setFormName] = useState('')
+  const [formPhone, setFormPhone] = useState<string | null>(null)
 
   const filtered = useMemo(
     () => customers.filter((customer) => customerMatches(customer, query)),
@@ -72,6 +75,45 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
     const active = customers.filter((c) => c.orderCount > 0 || c.reservationCount > 0).length
     return { total: customers.length, withContact, upcoming, active }
   }, [customers])
+
+  const handleAddCustomer = () => {
+    setIsAddingCustomer(true)
+    setFormName('')
+    setFormPhone(null)
+  }
+
+  const handleCloseAddCustomer = () => {
+    setIsAddingCustomer(false)
+  }
+
+  const handleCreateCustomer = async () => {
+    if (!formName.trim()) {
+      alert('Customer name is required.')
+      return
+    }
+    setIsAddingCustomer(false)
+    try {
+      const api = window.electronAPI?.customers
+      if (!api) {
+        alert('Customer management API not available. Is the application running in desktop mode?')
+        return
+      }
+      const { ok, data, error } = await api.create(token!, {
+        name: formName.trim(),
+        phone: formPhone ?? null,
+        email: null,
+        notes: null,
+      })
+      if (ok && data) {
+        alert('Customer "' + data.name + '" added successfully!')
+        reload()
+      } else {
+        alert('Failed to add customer: ' + (error || 'Unknown error'))
+      }
+    } catch (err: any) {
+      alert('Error adding customer: ' + err.message)
+    }
+  }
 
   return (
     <div className="customers-page">
@@ -120,6 +162,16 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
             placeholder="Search by name, phone, email, or notes..."
           />
         </label>
+        <div style={{ marginLeft: 10 }}>
+          <button
+            type="button"
+            className="customers-add"
+            onClick={handleAddCustomer}
+            aria-label="Add customer"
+          >
+            <AppIcon name="add" size={16} /> Add
+          </button>
+        </div>
         <div className="customers-count">
           {filtered.length} customer{filtered.length === 1 ? '' : 's'}
           {query.trim() ? (
@@ -129,6 +181,51 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
           ) : null}
         </div>
       </div>
+
+      {isAddingCustomer && (
+        <div className="customer-modal-overlay" onClick={() => handleCloseAddCustomer()}>
+          <div className="customer-modal-content" onClick={e => e.stopPropagation()}>
+            <h2>Add Customer</h2>
+            <p>Enter customer details:</p>
+            <div>
+              <label>Name <span className="form-required">*</span></label>
+              <input
+                type="text"
+                defaultValue={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="Enter customer name"
+                required
+              />
+            </div>
+            <div>
+              <label>Phone</label>
+              <input
+                type="tel"
+                defaultValue={formPhone ?? ''}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="Enter customer phone (optional)"
+              />
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                onClick={handleCreateCustomer}
+                className="modal-save"
+                disabled={!formName.trim()}
+              >
+                <AppIcon name="check" size={16} /> Add
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseAddCustomer}
+                className="modal-cancel"
+              >
+                <AppIcon name="close" size={16} /> Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {error ? (
         <div className="customers-error" role="alert">
@@ -141,8 +238,7 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
         </div>
       ) : loading ? (
         <div className="customers-loading" role="status">
-          <AppIcon name="refresh" size={18} />
-          Loading customers...
+          <AppIcon name="refresh" size={18} /> Loading customers...
         </div>
       ) : (
         <div className="customers-layout">
@@ -214,8 +310,7 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
                     onClick={() => onNavigate('tables')}
                     title="Open Tables & reservations"
                   >
-                    <AppIcon name="tables" size={14} />
-                    Tables
+                    <AppIcon name="tables" size={14} /> Tables
                   </button>
                 </div>
 
