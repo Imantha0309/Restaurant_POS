@@ -34,6 +34,7 @@ export interface ProductRow {
 
 export interface UserRow {
   uid: string
+  branch_id: string
   username: string
   full_name: string
   password_hash: string
