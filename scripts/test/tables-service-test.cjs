@@ -3,11 +3,11 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const auth = require('../dist-electron/services/auth-service.js')
-const tablesService = require('../dist-electron/services/tables-service.js')
-const reservationsService = require('../dist-electron/services/reservations-service.js')
-const tableOrdersService = require('../dist-electron/services/table-orders-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const auth = require('../../dist-electron/services/auth-service.js')
+const tablesService = require('../../dist-electron/services/tables-service.js')
+const reservationsService = require('../../dist-electron/services/reservations-service.js')
+const tableOrdersService = require('../../dist-electron/services/table-orders-service.js')
 
 const results = []
 
@@ -364,7 +364,7 @@ async function main() {
   })
 
   await test('14. Snapshot queries use indexed lookups, not full scans', () => {
-    const shared = require('../dist-electron/services/tables-shared.js')
+    const shared = require('../../dist-electron/services/tables-shared.js')
     const plan = (sql, params) =>
       db
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)

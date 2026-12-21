@@ -3,10 +3,10 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const { sqliteAdapter } = require('../dist-electron/services/database-adapter.js')
-const auth = require('../dist-electron/services/auth-service.js')
-const staff = require('../dist-electron/services/staff-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
+const auth = require('../../dist-electron/services/auth-service.js')
+const staff = require('../../dist-electron/services/staff-service.js')
 
 const results = []
 

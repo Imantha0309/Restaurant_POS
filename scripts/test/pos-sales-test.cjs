@@ -3,11 +3,11 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const { sqliteAdapter } = require('../dist-electron/services/database-adapter.js')
-const auth = require('../dist-electron/services/auth-service.js')
-const pos = require('../dist-electron/services/pos-sales-service.js')
-const settings = require('../dist-electron/services/settings-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
+const auth = require('../../dist-electron/services/auth-service.js')
+const pos = require('../../dist-electron/services/pos-sales-service.js')
+const settings = require('../../dist-electron/services/settings-service.js')
 
 const results = []
 
@@ -113,7 +113,7 @@ async function main() {
   })
 
   await test('4. Receipt numbers never collide and carry the branch prefix', () => {
-    const numbering = require('../dist-electron/services/numbering.js')
+    const numbering = require('../../dist-electron/services/numbering.js')
     const numbers = new Set()
     for (let index = 0; index < 10000; index += 1) {
       numbers.add(numbering.nextReceiptNo())

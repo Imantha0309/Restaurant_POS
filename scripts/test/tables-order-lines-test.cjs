@@ -1,12 +1,12 @@
-﻿const assert = require('node:assert/strict')
+const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const auth = require('../dist-electron/services/auth-service.js')
-const tablesService = require('../dist-electron/services/tables-service.js')
-const tableOrdersService = require('../dist-electron/services/table-orders-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const auth = require('../../dist-electron/services/auth-service.js')
+const tablesService = require('../../dist-electron/services/tables-service.js')
+const tableOrdersService = require('../../dist-electron/services/table-orders-service.js')
 
 const results = []
 async function test(name, work) {

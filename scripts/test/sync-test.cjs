@@ -3,9 +3,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const { sqliteAdapter } = require('../dist-electron/services/database-adapter.js')
-const { getSyncStatus } = require('../dist-electron/services/sync-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
+const { getSyncStatus } = require('../../dist-electron/services/sync-service.js')
 
 const results = []
 

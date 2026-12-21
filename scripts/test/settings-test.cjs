@@ -3,11 +3,11 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const dbModule = require('../dist-electron/database/index.js')
-const auth = require('../dist-electron/services/auth-service.js')
-const backup = require('../dist-electron/services/backup-service.js')
-const features = require('../dist-electron/services/feature-service.js')
-const settings = require('../dist-electron/services/settings-service.js')
+const dbModule = require('../../dist-electron/database/index.js')
+const auth = require('../../dist-electron/services/auth-service.js')
+const backup = require('../../dist-electron/services/backup-service.js')
+const features = require('../../dist-electron/services/feature-service.js')
+const settings = require('../../dist-electron/services/settings-service.js')
 
 const results = []
 
