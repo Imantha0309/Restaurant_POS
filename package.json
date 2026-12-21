@@ -22,29 +22,30 @@
   "homepage": "https://github.com/sathyavitharanage200323/Restaurant_POS#readme",
   "scripts": {
     "dev": "vite --bypass-lock",
-    "electron:compile": "tsc -p tsconfig.electron.json && node scripts/prepare-electron.cjs",
+    "electron:compile": "tsc -p tsconfig.electron.json && node scripts/build/prepare-electron.cjs",
     "electron:dev": "npm run electron:compile && concurrently -k \"npm:dev\" \"wait-on http://localhost:5173 && electron dist-electron/main/index.js\"",
     "build": "tsc -b && vite build",
     "electron:build": "npm run build && npm run electron:compile",
     "electron:package": "npm run electron:build && electron-builder --win portable --x64",
-    "test:foundation": "npm run electron:compile && node scripts/run-foundation-test.cjs",
-    "test:ipc": "npm run electron:compile && electron scripts/ipc-smoke.cjs",
-    "test:tables": "npm run electron:compile && node scripts/run-tables-test.cjs",
-    "test:pos": "npm run electron:compile && node scripts/run-pos-sales-test.cjs",
-    "test:inventory": "npm run electron:compile && node scripts/run-inventory-test.cjs",
-    "test:staff": "npm run electron:compile && node scripts/run-staff-test.cjs",
-    "test:sync": "npm run electron:compile && node scripts/run-sync-test.cjs",
-    "test:settings": "npm run electron:compile && node scripts/run-settings-test.cjs",
-    "test:settings:ui": "npm run electron:build && electron scripts/settings-ui-qa.cjs",
-    "test:time": "node scripts/time-format-test.cjs",
-    "test:phase3": "npm run electron:compile && node scripts/run-phase3-test.cjs",
+    "test:foundation": "npm run electron:compile && node scripts/test/run-foundation-test.cjs",
+    "test:ipc": "npm run electron:compile && electron scripts/test/ipc-smoke.cjs",
+    "test:tables": "npm run electron:compile && node scripts/test/run-tables-test.cjs",
+    "test:pos": "npm run electron:compile && node scripts/test/run-pos-sales-test.cjs",
+    "test:inventory": "npm run electron:compile && node scripts/test/run-inventory-test.cjs",
+    "test:staff": "npm run electron:compile && node scripts/test/run-staff-test.cjs",
+    "test:sync": "npm run electron:compile && node scripts/test/run-sync-test.cjs",
+    "test:settings": "npm run electron:compile && node scripts/test/run-settings-test.cjs",
+    "test:settings:ui": "npm run electron:build && electron scripts/test/settings-ui-qa.cjs",
+    "test:time": "node scripts/test/time-format-test.cjs",
+    "test:phase3": "npm run electron:compile && node scripts/test/run-phase3-test.cjs",
     "admin:install": "npm --prefix admin install",
     "admin:dev": "npm --prefix admin run dev",
     "admin:build": "npm --prefix admin run build",
-    "test:tables:ui": "npm run electron:build && electron scripts/tables-ui-qa.cjs",
+    "test:tables:ui": "npm run electron:build && electron scripts/test/tables-ui-qa.cjs",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:tables:lines": "node scripts/run-tables-order-lines-test.cjs"
+    "test": "vitest run",
+    "test:tables:lines": "node scripts/test/run-tables-order-lines-test.cjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
@@ -66,37 +67,7 @@
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
+    "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
-  },
-  "build": {
-    "appId": "com.lankaserve.rms",
-    "productName": "LankaServe RMS",
-    "asar": false,
-    "npmRebuild": false,
-    "electronDist": "node_modules/electron/dist",
-    "directories": {
-      "output": "C:/Users/sathy/Documents/exe"
-    },
-    "files": [
-      "dist/**",
-      "dist-electron/**",
-      "database/**",
-      "package.json"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "public/icon.png",
-      "signAndEditExecutable": false
-    },
-    "portable": {
-      "artifactName": "LankaServe-RMS-${version}-portable.exe"
-    }
   }
 }

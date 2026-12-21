@@ -22,7 +22,7 @@ Status: draft for the owner's approval. Written 2026-12-09.
 
 **How tests work here**
 
-There is no test library. Tests are plain scripts in `scripts/`, such as `foundation-test.cjs` and `tables-service-test.cjs`. Add a `test('name', () => { ... })` block that uses `assert`. They run on a temporary database, never your real one.
+There is no test library. Tests are plain scripts in `scripts/test/`, such as `scripts/test/foundation-test.cjs` and `scripts/test/tables-service-test.cjs`. Add a `test('name', () => { ... })` block that uses `assert`. They run on a temporary database, never your real one.
 
 **Ask for help when**
 

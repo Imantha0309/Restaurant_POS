@@ -1,4 +1,5 @@
 import { app, ipcMain } from 'electron'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
 
 import {
@@ -188,7 +189,47 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('delivery:updateStatus', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { requirePermission(token, 'delivery_platforms.manage') const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any> const orderId = payload.orderId ?? 0 const newStatus = payload.newStatus ?? payload.status ?? '' if (!orderId || !newStatus) { throw new Error('Order ID and status are required.') } const validStatuses = ['new', 'preparing', 'ready', 'completed', 'cancelled', 'rejected'] if (!validStatuses.includes(newStatus)) { throw new Error(`Invalid status: ${newStatus}`) } const order = sqliteAdapter.queryOne<{ id: number platform: string external_order_id: string platform_payment_status: string }>('SELECT id, platform, external_order_id, platform_payment_status FROM table_orders WHERE id = ?', [orderId]) if (!order) { throw new Error('Order not found.') } if (newStatus === 'completed' && order.platform_payment_status === 'prepaid') { } sqliteAdapter.execute(`UPDATE table_orders SET status = ?, updated_at = datetime('now') WHERE id = ?`, [newStatus, orderId]) return { ok: true, data: { success: true, orderId, newStatus } } }))
 
-  ipcMain.handle('delivery:webhook:ubereats', (_event, token: unknown, payload: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage') const webhookPayload = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, any> const signature = webhookPayload?.['x-ubermarket-signature'] ?? '' const timestamp = webhookPayload?.['x-ubermarket-timestamp'] ?? '' const orderId = webhookPayload?.order?.order_id ?? '' const eventType = webhookPayload?.event_type ?? '' if (!signature || !timestamp || !orderId || !eventType) { throw new Error('Invalid webhook payload: missing required fields.') } const secret = process.env.UBER_EATS_WEBHOOK_SECRET ?? '' if (!secret) { console.warn('UBER_EATS_WEBHOOK_SECRET not configured - operating in demo mode. Set this env var to enable live Uber Eats webhook integration.') return true } const signaturePattern = /^v[0-9]+sha256=[a-f0-9]{64}$/ const formatValid = signaturePattern.test(signature) if (formatValid && secret) { console.error('Uber Eats webhook signature verification failed') throw new Error('Webhook signature verification failed.') } return formatValid }))
+  ipcMain.handle('delivery:webhook:ubereats', (_event, token: unknown, payload: unknown) => handleIpcAsync(async () => {
+    const actor = requirePermission(token, 'delivery_platforms.manage')
+    const webhookPayload = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, any>
+    const signature = webhookPayload?.['x-ubermarket-signature'] ?? ''
+    const timestamp = webhookPayload?.['x-ubermarket-timestamp'] ?? ''
+    const orderId = webhookPayload?.order?.order_id ?? ''
+    const eventType = webhookPayload?.event_type ?? ''
+    if (!signature || !timestamp || !orderId || !eventType) {
+      throw new Error('Invalid webhook payload: missing required fields.')
+    }
+
+    const secret = process.env.UBER_EATS_WEBHOOK_SECRET
+    if (!secret || secret.trim().length === 0) {
+      // Fail closed: never accept webhooks without a configured signing secret.
+      throw new Error('Webhook signing secret is not configured.')
+    }
+
+    // Expected signature format: v1sha256=<hex-digest>
+    const prefix = 'v1sha256='
+    if (!signature.startsWith(prefix)) {
+      throw new Error('Webhook signature verification failed.')
+    }
+    const providedDigest = signature.slice(prefix.length)
+    if (!/^[a-f0-9]{64}$/.test(providedDigest)) {
+      throw new Error('Webhook signature verification failed.')
+    }
+
+    // Canonical signed message over the integrity-critical fields.
+    const signedMessage = `${timestamp}.${orderId}.${eventType}`
+    const expectedDigest = createHmac('sha256', secret)
+      .update(signedMessage)
+      .digest('hex')
+
+    const providedBuf = Buffer.from(providedDigest, 'hex')
+    const expectedBuf = Buffer.from(expectedDigest, 'hex')
+    if (providedBuf.length !== expectedBuf.length || !timingSafeEqual(providedBuf, expectedBuf)) {
+      throw new Error('Webhook signature verification failed.')
+    }
+
+    return { ok: true, data: { verified: true } }
+  }))
 
   ipcMain.handle('menu:categories', (_event, token: unknown) => handleIpc(() => { if (typeof token === 'string' && token) requirePermission(token, 'menu.view') return listCategories() }))
 
@@ -220,15 +261,15 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sync:disconnect', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'settings.manage') return disconnectSync(actor) }))
 
-  ipcMain.handle('customers:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const inputObj = typeof input === 'object' && input !== null ? input : {} return createCustomer(inputObj) }))
+  ipcMain.handle('customers:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const inputObj = typeof input === 'object' && input !== null ? input : {}; return createCustomer(inputObj, actor) }))
 
-  ipcMain.handle('customers:list', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'customers.view') return listCustomers() }))
+  ipcMain.handle('customers:list', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'customers.view'); return listCustomers() }))
 
-  ipcMain.handle('customers:get', (_event, token: unknown, id: unknown) => handleIpc(() => { const customerId = typeof id === 'number' ? id : Number(id) return getCustomer(customerId) }))
+  ipcMain.handle('customers:get', (_event, token: unknown, id: unknown) => handleIpc(() => { requirePermission(token, 'customers.view'); const customerId = typeof id === 'number' ? id : Number(id); return getCustomer(customerId) }))
 
-  ipcMain.handle('customers:update', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => { const customerId = typeof id === 'number' ? id : Number(id) const inputObj = typeof input === 'object' && input !== null ? input : {} return updateCustomer(customerId, inputObj) }))
+  ipcMain.handle('customers:update', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const customerId = typeof id === 'number' ? id : Number(id); const inputObj = typeof input === 'object' && input !== null ? input : {}; return updateCustomer(customerId, inputObj, actor) }))
 
-  ipcMain.handle('customers:remove', (_event, token: unknown, id: unknown) => handleIpc(() => { const customerId = typeof id === 'number' ? id : Number(id) return removeCustomer(customerId) }))
+  ipcMain.handle('customers:remove', (_event, token: unknown, id: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const customerId = typeof id === 'number' ? id : Number(id); return removeCustomer(customerId, actor) }))
 
   registerTablesIpcHandlers()
 }

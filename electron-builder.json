@@ -1,0 +1,29 @@
+{
+  "appId": "com.lankaserve.rms",
+  "productName": "LankaServe RMS",
+  "asar": true,
+  "npmRebuild": false,
+  "electronDist": "node_modules/electron/dist",
+  "directories": {
+    "output": "C:/Users/sathy/Documents/exe"
+  },
+  "files": [
+    "dist/**",
+    "dist-electron/**",
+    "database/**",
+    "package.json"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "assets/icons/icon.png",
+    "signAndEditExecutable": false
+  },
+  "portable": {
+    "artifactName": "LankaServe-RMS-${version}-portable.exe"
+  }
+}

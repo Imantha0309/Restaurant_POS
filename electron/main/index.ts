@@ -12,7 +12,7 @@ app.setName(APP_NAME)
 
 const DEV_URL = process.env.ELECTRON_START_URL ?? 'http://localhost:5173'
 const isDev = !app.isPackaged
-const APP_ICON = path.join(__dirname, '../..', isDev ? 'public' : 'dist', 'icon.png')
+const APP_ICON = path.join(__dirname, '../..', isDev ? 'assets/icons/icon.png' : 'dist', 'assets/icons/icon.png')
 
 function initializeDatabase(): void {
   const dbPath = path.join(app.getPath('userData'), 'restaurant_pos.db')

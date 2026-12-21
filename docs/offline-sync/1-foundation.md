@@ -8,10 +8,10 @@ Always test migrations on a **copy** of a database, never the only one.
 
 **Why:** the database currently saves in a fast mode. If the power fails, the last few sales can vanish.
 
-**Files:** `electron/database/index.ts`, `scripts/foundation-test.cjs`
+**Files:** `electron/database/index.ts`, `scripts/test/foundation-test.cjs`
 
 **Steps**
-1. In `scripts/foundation-test.cjs`, add a test that reads `dbModule.getDatabase().pragma('synchronous', { simple: true })` and expects `2`.
+1. In `scripts/test/foundation-test.cjs`, add a test that reads `dbModule.getDatabase().pragma('synchronous', { simple: true })` and expects `2`.
 2. Run `npm run test:foundation`. The new test should fail (it reads `1`).
 3. In `openDatabase`, next to the other `pragma` lines, add `connection.pragma('synchronous = FULL')`.
 4. Run the test again.
@@ -187,7 +187,7 @@ UNION SELECT o.id FROM customers c JOIN table_orders o ON o.id IN
 
 **Why:** the test fails but reports success, so nobody notices.
 
-**Files:** `scripts/tables-ui-qa.cjs`
+**Files:** `scripts/test/tables-ui-qa.cjs`
 
 **Steps**
 1. Run `npm run test:tables:ui` and read the output. It says it timed out waiting for floor tables.

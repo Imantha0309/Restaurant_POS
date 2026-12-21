@@ -15,6 +15,7 @@ import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 // ΓöÇΓöÇ Storage keys ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const USERS_KEY = 'mock_users'
 const SESSIONS_KEY = 'mock_sessions'
+const CUSTOMERS_KEY = 'mock_customers'
 
 // ΓöÇΓöÇ Tiny types ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 interface StoredUser {
@@ -124,6 +125,28 @@ function readInventory(): StoredInventoryItem[] {
 
 function writeInventory(items: StoredInventoryItem[]): void {
   writeJson(INVENTORY_KEY, items)
+}
+
+interface StoredCustomer {
+  id: number
+  name: string
+  phone: string | null
+  email: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+  orderCount: number
+  lastOrderAt: string | null
+}
+
+function readCustomers(): StoredCustomer[] {
+  const stored = readJson<StoredCustomer[] | null>(CUSTOMERS_KEY, null)
+  if (stored && Array.isArray(stored)) return stored
+  return []
+}
+
+function writeCustomers(items: StoredCustomer[]): void {
+  writeJson(CUSTOMERS_KEY, items)
 }
 
 function nextId(items: Array<{ id: number }>): number {
@@ -920,6 +943,50 @@ export const browserMock: ElectronApi = {
         writeAvailabilityStore(avail.filter((a) => a.id !== itemId))
         return ok({ deleted: true, id: itemId })
       },
+    },
+  },
+
+  customers: {
+    async list(_token: string) {
+      return ok(readCustomers())
+    },
+    async create(_token: string, input: { name: string; phone: string | null; email: string | null; notes: string | null }) {
+      const items = readCustomers()
+      const customer: StoredCustomer = {
+        id: nextId(items),
+        name: input.name.trim(),
+        phone: input.phone ?? null,
+        email: input.email ?? null,
+        notes: input.notes ?? null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        orderCount: 0,
+        lastOrderAt: null,
+      }
+      writeCustomers([...items, customer])
+      return ok({ id: customer.id, name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes, orderCount: 0, lastOrderAt: null })
+    },
+    async get(_token: string, id: number) {
+      const items = readCustomers()
+      const customer = items.find((c) => c.id === id)
+      if (!customer) return fail('Customer not found.')
+      return ok({ id: customer.id, name: customer.name, phone: customer.phone, email: customer.email, notes: customer.notes, orderCount: customer.orderCount, lastOrderAt: customer.lastOrderAt })
+    },
+    async update(_token: string, id: number, input: Partial<{ name: string; phone: string | null; email: string | null; notes: string | null }>) {
+      const items = readCustomers()
+      const idx = items.findIndex((c) => c.id === id)
+      if (idx === -1) return fail('Customer not found.')
+      const updated: StoredCustomer = { ...items[idx], ...input, updatedAt: new Date().toISOString() }
+      const next = [...items]
+      next[idx] = updated
+      writeCustomers(next)
+      return ok({ id: updated.id, name: updated.name, phone: updated.phone, email: updated.email, notes: updated.notes, orderCount: updated.orderCount, lastOrderAt: updated.lastOrderAt })
+    },
+    async remove(_token: string, id: number) {
+      const items = readCustomers()
+      if (!items.some((c) => c.id === id)) return fail('Customer not found.')
+      writeCustomers(items.filter((c) => c.id !== id))
+      return ok({ deleted: true })
     },
   },
 

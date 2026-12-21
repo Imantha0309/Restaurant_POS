@@ -27,6 +27,20 @@ dist-ssr
 # graphify output (rebuild with /graphify)
 graphify-out/
 
-# Environment files (server/.env.example is committed)
+# Environment files
 .env
+.env.local
+.env.*.local
 server/.env
+config/env.local
+
+# SQLite databases (runtime data, never commit)
+*.db
+*.db.*
+*.sqlite
+*.sqlite3
+*.pre-restore
+
+# Backups (runtime-generated)
+backups/
+**/backups/

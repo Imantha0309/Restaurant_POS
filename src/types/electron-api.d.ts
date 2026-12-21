@@ -1,5 +1,6 @@
 import type {
   BillSplitRecord,
+  CustomerRecord,
   DiningTableRecord,
   ReservationRecord,
   TableOrderRecord,
@@ -352,6 +353,13 @@ export interface ElectronApi {
     create(token: string, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     update(token: string, id: number, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+  }
+  customers: {
+    list(token: string): Promise<IpcResult<CustomerRecord[]>>
+    create(token: string, input: { name: string; phone: string | null; email: string | null; notes: string | null }): Promise<IpcResult<{ id: number; name: string; phone: string | null; email: string | null; notes: string | null; orderCount: number; lastOrderAt: string | null }>>
+    get(token: string, id: number): Promise<IpcResult<CustomerRecord>>
+    update(token: string, id: number, input: Partial<{ name: string; phone: string | null; email: string | null; notes: string | null }>): Promise<IpcResult<CustomerRecord>>
+    remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean }>>
   }
   staff: {
     list(token: string): Promise<IpcResult<StaffRecord[]>>

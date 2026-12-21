@@ -14,20 +14,13 @@ import {
   type RoleKey,
 } from './rbac-service'
 
-const SESSION_DURATION_HOURS = 8
+const SESSION_DURATION_HOURS = 4
 const KEY_LENGTH = 64
 const MAX_USERNAME_LENGTH = 64
 const MAX_PASSWORD_LENGTH = 128
 const MAX_FULL_NAME_LENGTH = 120
 const LOGIN_FAILURE_LIMIT = 5
-const LOGIN_LOCKOUT_MS = 30_000
-
-interface LoginFailureState {
-  count: number
-  lockedUntil: number
-}
-
-const loginFailures = new Map<string, LoginFailureState>()
+const LOGIN_LOCKOUT_HOURS = 1
 
 interface UserRow {
   id: number
@@ -112,22 +105,48 @@ function validateCredentials(username: unknown, password: unknown): { username: 
 }
 
 function assertLoginAllowed(username: string): void {
-  const state = loginFailures.get(username)
-  if (!state || state.lockedUntil === 0) return
-  if (state.lockedUntil > Date.now()) {
+  const row = sqliteAdapter.queryOne<{ failure_count: number; locked_until: string | null }>(
+    'SELECT failure_count, locked_until FROM login_attempts WHERE username = ?',
+    [username],
+  )
+  if (!row) return
+  if (row.locked_until !== null && row.locked_until > new Date().toISOString()) {
     throw new AppError('RATE_LIMITED', 'Too many failed sign-in attempts. Please try again shortly.')
   }
-  loginFailures.delete(username)
+  if (row.locked_until !== null && row.locked_until <= new Date().toISOString()) {
+    // Lockout expired: reset the counter so the user can try again.
+    sqliteAdapter.execute(
+      'UPDATE login_attempts SET failure_count = 0, locked_until = NULL, updated_at = datetime(\'now\') WHERE username = ?',
+      [username],
+    )
+  }
 }
 
 function registerFailedLogin(username: string): void {
-  const state = loginFailures.get(username) ?? { count: 0, lockedUntil: 0 }
-  state.count += 1
-  if (state.count >= LOGIN_FAILURE_LIMIT) {
-    state.count = 0
-    state.lockedUntil = Date.now() + LOGIN_LOCKOUT_MS
-  }
-  loginFailures.set(username, state)
+  const row = sqliteAdapter.queryOne<{ failure_count: number }>(
+    'SELECT failure_count FROM login_attempts WHERE username = ?',
+    [username],
+  )
+  const nextCount = (row?.failure_count ?? 0) + 1
+  const lockedUntil = nextCount >= LOGIN_FAILURE_LIMIT
+    ? new Date(Date.now() + LOGIN_LOCKOUT_HOURS * 60 * 60 * 1000).toISOString()
+    : null
+  sqliteAdapter.execute(
+    `INSERT INTO login_attempts (username, failure_count, locked_until, updated_at)
+     VALUES (?, ?, ?, datetime('now'))
+     ON CONFLICT(username) DO UPDATE SET
+       failure_count = excluded.failure_count,
+       locked_until = excluded.locked_until,
+       updated_at = excluded.updated_at`,
+    [username, nextCount, lockedUntil],
+  )
+}
+
+function clearFailedLogins(username: string): void {
+  sqliteAdapter.execute(
+    'DELETE FROM login_attempts WHERE username = ?',
+    [username],
+  )
 }
 
 export function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
@@ -239,7 +258,7 @@ export function login(username: unknown, password: unknown): {
      VALUES (?, ?, ?)`,
     [user.id, hashToken(token), expiresAt],
   )
-  loginFailures.delete(credentials.username)
+  clearFailedLogins(credentials.username)
   recordAudit({
     userId: user.id,
     action: 'login.success',

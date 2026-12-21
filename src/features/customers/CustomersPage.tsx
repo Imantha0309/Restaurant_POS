@@ -1,3 +1,4 @@
+import { getElectronApi, unwrap } from '../../services/ipc'
 import { useMemo, useState } from 'react'
 
 import { AppIcon } from '../../components/common/AppIcon'
@@ -93,25 +94,21 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
     }
     setIsAddingCustomer(false)
     try {
-      const api = window.electronAPI?.customers
+      const api = getElectronApi().customers
       if (!api) {
-        alert('Customer management API not available. Is the application running in desktop mode?')
+        alert('Customer management API is not available in this mode.')
         return
       }
-      const { ok, data, error } = await api.create(token!, {
+      const data = await unwrap(await api.create(token!, {
         name: formName.trim(),
         phone: formPhone ?? null,
         email: null,
         notes: null,
-      })
-      if (ok && data) {
-        alert('Customer "' + data.name + '" added successfully!')
-        reload()
-      } else {
-        alert('Failed to add customer: ' + (error || 'Unknown error'))
-      }
+      }))
+      alert('Customer "' + data.name + '" added successfully!')
+      reload()
     } catch (err: any) {
-      alert('Error adding customer: ' + err.message)
+      alert('Failed to add customer: ' + (err.message || 'Unknown error'))
     }
   }
 

@@ -10,47 +10,126 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Lint, build and service tests
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
+    timeout-minutes: 10
     steps:
       - name: Check out
         uses: actions/checkout@v4
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - name: Install
         run: npm ci
-
       - name: Lint
         run: npm run lint -- --deny-warnings
 
-      - name: Type-check and build renderer
-        run: npm run build
+  type-check:
+    name: Type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Type-check renderer (strict)
+        run: npx tsc -p tsconfig.app.json --noEmit
+      - name: Type-check electron (strict)
+        run: npx tsc -p tsconfig.electron.json --noEmit
+      - name: Type-check node config
+        run: npx tsc -p tsconfig.node.json --noEmit
 
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: type-check
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Run vitest unit tests
+        run: npm run test
+
+  service-tests:
+    name: Service Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: type-check
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
       - name: Compile main process
         run: npm run electron:compile
-
       - name: Foundation tests
         run: npm run test:foundation
-
       - name: Money and numbering tests
         run: npm run test:pos
-
       - name: Settings and admin tests
         run: npm run test:settings
-
       - name: Time formatting tests
         run: npm run test:time
-
       - name: Tables service tests
         run: npm run test:tables
 
+  ipc-smoke:
+    name: IPC Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: service-tests
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Compile main process
+        run: npm run electron:compile
       - name: IPC smoke test (virtual screen)
         run: xvfb-run --auto-servernum npm run test:ipc
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint, type-check, unit-tests, service-tests]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build renderer
+        run: npm run build
+      - name: Compile main process
+        run: npm run electron:compile
