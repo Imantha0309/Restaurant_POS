@@ -6,6 +6,7 @@ import type {
   AvailabilityInput,
   AvailabilityRecord,
   AuthIdentity,
+  BranchRecord,
   PositionInput,
   PositionRecord,
   StaffInput,
@@ -28,6 +29,7 @@ interface StaffDraft {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
 }
 
@@ -37,6 +39,7 @@ const EMPTY_STAFF_DRAFT: StaffDraft = {
   phone: '',
   positionId: null,
   branch: '',
+  branchId: null,
   active: true,
 }
 
@@ -71,6 +74,7 @@ export function StaffPage({ token, identity }: StaffPageProps) {
   const [staff, setStaff] = useState<StaffRecord[]>([])
   const [positions, setPositions] = useState<PositionRecord[]>([])
   const [availability, setAvailability] = useState<AvailabilityRecord[]>([])
+  const [branches, setBranches] = useState<BranchRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -100,22 +104,24 @@ export function StaffPage({ token, identity }: StaffPageProps) {
   const [availabilityFormError, setAvailabilityFormError] = useState<string | null>(null)
   const [savingAvailability, setSavingAvailability] = useState(false)
 
-  const fetchStaffData = useCallback(async (): Promise<[StaffRecord[], PositionRecord[], AvailabilityRecord[]]> => {
+  const fetchStaffData = useCallback(async (): Promise<[StaffRecord[], PositionRecord[], AvailabilityRecord[], BranchRecord[]]> => {
     const api = getElectronApi()
-    const [staffResult, positionsResult, availabilityResult] = await Promise.all([
+    const [staffResult, positionsResult, availabilityResult, branchesResult] = await Promise.all([
       token ? api.staff.list(token) : api.staff.preview(),
       token ? api.staff.positions.list(token) : api.staff.positions.preview(),
       token ? api.staff.availability.list(token) : api.staff.availability.preview(),
+      token ? api.staff.branches() : api.staff.branches(),
     ])
-    return [unwrap(staffResult), unwrap(positionsResult), unwrap(availabilityResult)]
+    return [unwrap(staffResult), unwrap(positionsResult), unwrap(availabilityResult), unwrap(branchesResult)]
   }, [token])
 
   const load = useCallback(async () => {
     try {
-      const [staffData, positionsData, availabilityData] = await fetchStaffData()
+      const [staffData, positionsData, availabilityData, branchesData] = await fetchStaffData()
       setStaff(staffData)
       setPositions(positionsData)
       setAvailability(availabilityData)
+      setBranches(branchesData)
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load staff data.')
@@ -128,11 +134,12 @@ export function StaffPage({ token, identity }: StaffPageProps) {
     let active = true
     void (async () => {
       try {
-        const [staffData, positionsData, availabilityData] = await fetchStaffData()
+        const [staffData, positionsData, availabilityData, branchesData] = await fetchStaffData()
         if (!active) return
         setStaff(staffData)
         setPositions(positionsData)
         setAvailability(availabilityData)
+        setBranches(branchesData)
         setError(null)
       } catch (cause) {
         if (!active) return
@@ -161,6 +168,7 @@ export function StaffPage({ token, identity }: StaffPageProps) {
       phone: item.phone,
       positionId: item.positionId,
       branch: item.branch,
+      branchId: item.branchId,
       active: item.active,
     })
     setStaffFormError(null)
@@ -186,6 +194,7 @@ export function StaffPage({ token, identity }: StaffPageProps) {
       phone: staffDraft.phone.trim(),
       positionId: staffDraft.positionId,
       branch: staffDraft.branch.trim(),
+      branchId: staffDraft.branchId,
       active: staffDraft.active,
     }
     setStaffFormError(null)
@@ -570,7 +579,26 @@ export function StaffPage({ token, identity }: StaffPageProps) {
               </label>
               <label className="staff-field">
                 <span>Branch</span>
-                <input value={staffDraft.branch} onChange={(e) => setStaffDraft((d) => ({ ...d, branch: e.target.value }))} placeholder="Main Branch" />
+                <select
+                  value={staffDraft.branchId ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    const branch = branches.find((b) => String(b.id) === val)
+                    setStaffDraft((d) => ({
+                      ...d,
+                      branchId: val === '' ? null : Number(val),
+                      branch: branch ? branch.name : '',
+                    }))
+                  }}
+                >
+                  <option value="">Select branch</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={String(b.id)}>
+                      <AppIcon name="store" size={12} className="branch-option-icon" />
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="staff-field staff-field-check">
                 <input

@@ -1187,3 +1187,74 @@
 .shell-status-detail span { color: var(--text); text-align: right; word-break: break-word; }
 .shell-status-action { width: 100%; margin-top: 8px; min-height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
 .shell-status-action:hover { border-color: var(--primary); color: var(--primary); }
+
+/* Head Office sync ON/OFF toggle */
+.shell-status-toggle {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  border: 2px solid;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.shell-status-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.shell-status-toggle.is-on {
+  border-color: var(--success);
+  background: rgba(34,197,94,.12);
+  color: var(--success);
+}
+.shell-status-toggle.is-off {
+  border-color: rgba(156,163,175,.45);
+  background: rgba(156,163,175,.10);
+  color: var(--text-muted);
+}
+.shell-status-toggle.is-on:hover:not(:disabled) {
+  background: rgba(34,197,94,.22);
+  border-color: var(--success);
+}
+.shell-status-toggle.is-off:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.shell-status-toggle-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+.shell-status-toggle-text {
+  font-size: 12px;
+  text-align: right;
+}
+
+.shell-status-action-primary {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shell-status-action-primary:hover { border-color: var(--primary); color: var(--primary); }
+
+.shell-status-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}

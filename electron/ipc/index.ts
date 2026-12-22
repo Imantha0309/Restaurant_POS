@@ -37,13 +37,15 @@ import {
   updateProduct,
 } from '../services/products-service'
 import { listPolicies } from '../services/policy-service'
-import { connectSync, disconnectSync, getSyncStatus, scheduleSyncSoon, syncNow } from '../services/sync-service'
+import { connectSync, disconnectSync, enableSync, getSyncStatus, scheduleSyncSoon, syncNow, checkConnection, disableSync } from '../services/sync-service'
 import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
 import {
   createAvailability,
   createPosition,
   createStaff,
+  ensureBranches,
   listAvailability,
+  listBranches,
   listPositions,
   listStaff,
   previewAvailability,
@@ -157,6 +159,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('staff:remove', (_event, token: unknown, id: unknown) => handleIpc(() => removeStaff(id, requirePermission(token, 'staff.manage'))))
 
+  ipcMain.handle('staff:branches', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'staff.view'); return listBranches() }))
+
+  ipcMain.handle('staff:ensureBranches', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'staff.manage'); return ensureBranches() }))
+
   ipcMain.handle('staff:availability:list', (_event, token: unknown) => handleIpc(() => listAvailability(requirePermission(token, 'staff.view'))))
 
   ipcMain.handle('staff:availability:preview', () => handleIpc(() => previewAvailability()))
@@ -244,6 +250,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('sync:connect', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'settings.manage'); return connectSync(input, actor) }))
 
   ipcMain.handle('sync:disconnect', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'settings.manage'); return disconnectSync(actor) }))
+
+  ipcMain.handle('sync:enable', (_event, token: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'settings.manage'); return enableSync(token, actor) }))
+
+  ipcMain.handle('sync:disable', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'settings.manage'); return disableSync(actor) }))
+
+  ipcMain.handle('sync:checkConnection', () => handleIpcAsync(async () => checkConnection()))
 
   ipcMain.handle('customers:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const inputObj = typeof input === 'object' && input !== null ? input : {}; return createCustomer(inputObj, actor) }))
 

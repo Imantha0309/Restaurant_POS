@@ -74,6 +74,8 @@
 .staff-field select { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-alt, var(--bg)); color: var(--text); font-size: 13px; }
 .staff-field select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
+.branch-option-icon { vertical-align: middle; }
+
 @media (max-width: 900px) { .staff-form-grid { grid-template-columns: 1fr; } .staff-field-check { padding-top: 0; } }
 
 /* Staff profile modal styles */

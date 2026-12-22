@@ -17,10 +17,15 @@ interface TopNavigationProps {
   settings: Record<string, unknown>
   devices: DeviceStatuses
   sync: SyncStatus
-  stale: boolean
-  syncLabel: string
   lastSyncLabel: string
-  onRefreshSync: () => Promise<void>
+  connectionLabel: string
+  syncError: string | null
+  onEnableSync: () => Promise<void>
+  onDisableSync: () => Promise<void>
+  onSyncNow: () => Promise<void>
+  onCheckConnection: () => Promise<void>
+  onConfigureServer: () => void
+  syncBusy: boolean
   multiBranchEnabled: boolean
   onLogout: () => void
   onSignIn: () => void
@@ -72,10 +77,15 @@ export function TopNavigation({
   settings,
   devices,
   sync,
-  stale,
-  syncLabel,
   lastSyncLabel,
-  onRefreshSync,
+  connectionLabel,
+  syncError,
+  onEnableSync,
+  onDisableSync,
+  onSyncNow,
+  onCheckConnection,
+  onConfigureServer,
+  syncBusy,
   multiBranchEnabled,
   onLogout,
   onSignIn,
@@ -94,9 +104,6 @@ export function TopNavigation({
   const terminalId = settingString(settings, 'terminal.id', 'TERM-01')
   const userName = identity?.fullName ?? 'Demo User'
   const { kds, printer, checkKds, checkPrinter } = devices
-  const manager = (identity?.permissions ?? []).includes('settings.manage') || (identity?.roles ?? []).some((r) => ['owner', 'system_admin', 'branch_manager'].includes(r))
-  const authProblem = typeof sync.lastError === 'string' && /unauthorized|revoked|invalid|forbidden/i.test(sync.lastError)
-  const syncWarn = sync.connected && (stale || authProblem)
   const matchedSuggestions = SEARCH_ITEMS.filter((item) =>
     item.label.toLowerCase().includes(query.trim().toLowerCase()),
   )
@@ -318,28 +325,78 @@ export function TopNavigation({
         <div className="shell-status-wrap">
           <button
             type="button"
-            className={`shell-status-pill shell-status-button${syncWarn ? ' is-disconnected' : ' is-connected'}`}
-            title={sync.connected ? 'Head office sync status' : 'Head office sync is off'}
+            className={`shell-status-pill shell-status-button${sync.enabled ? ' is-connected' : ' is-disconnected'}`}
+            title={sync.enabled ? 'Head office sync is on' : 'Head office sync is off'}
             onClick={() => toggle('sync')}
             aria-expanded={openPanel === 'sync'}
+            aria-pressed={sync.enabled}
           >
             <AppIcon name="activity" size={14} />
-            {syncLabel}
+            {sync.enabled ? 'Sync On' : 'Sync Off'}
           </button>
           {openPanel === 'sync' ? (
             <div className="shell-dropdown shell-status-dropdown">
               <span className="shell-dropdown-title">Head office sync</span>
-              <div className="shell-status-detail"><strong>State</strong><span>{sync.connected ? 'Connected' : 'Off'}</span></div>
+              <div className="shell-status-detail"><strong>Sync state</strong><span>{sync.enabled ? 'On' : 'Off'}</span></div>
               <div className="shell-status-detail"><strong>Server</strong><span>{sync.serverUrl ?? 'Not set'}</span></div>
+              <div className="shell-status-detail"><strong>Connection</strong><span>{connectionLabel}</span></div>
               {sync.branchCode ? <div className="shell-status-detail"><strong>Branch</strong><span>{sync.branchName ?? sync.branchCode}</span></div> : null}
               <div className="shell-status-detail"><strong>Last sync</strong><span>{lastSyncLabel}</span></div>
-              {manager ? (
-                <>
-                  <div className="shell-status-detail"><strong>Waiting</strong><span>{sync.pendingCount}</span></div>
-                  {typeof sync.lastError === 'string' ? <div className="shell-status-detail"><strong>Last error</strong><span>{sync.lastError}</span></div> : null}
-                </>
+              <div className="shell-status-detail"><strong>Pending changes</strong><span>{sync.pendingCount}</span></div>
+              <div className="shell-status-detail"><strong>Failed changes</strong><span>{sync.failedCount}</span></div>
+              {sync.syncing ? (
+                <div className="shell-status-detail"><strong>Sync progress</strong><span>Synchronizing…</span></div>
               ) : null}
-              <button type="button" className="shell-status-action" onClick={() => void onRefreshSync()}>Refresh</button>
+              {typeof sync.lastError === 'string' && sync.lastError.length > 0 ? (
+                <div className="shell-status-detail"><strong>Last error</strong><span>{sync.lastError}</span></div>
+              ) : null}
+              {syncError ? (
+                <div className="shell-status-detail"><strong>Error</strong><span>{syncError}</span></div>
+              ) : null}
+              {!sync.serverUrl ? (
+                <div className="shell-status-detail"><strong>Configuration</strong><span>Head Office server is not configured.</span></div>
+              ) : null}
+              <div className="shell-status-actions">
+                {!sync.serverUrl ? (
+                  <>
+                    <button
+                      type="button"
+                      className="shell-status-action shell-status-action-primary"
+                      onClick={() => { void onConfigureServer(); setOpenPanel(null) }}
+                    >
+                      Configure server
+                    </button>
+                    <p className="shell-status-hint">
+                      Connect to Head Office from Settings to get a server URL and branch code, then return here to switch sync on.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={`shell-status-toggle${sync.enabled ? ' is-on' : ' is-off'}`}
+                      onClick={() => { void (sync.enabled ? onDisableSync() : onEnableSync()); setOpenPanel(null) }}
+                      disabled={syncBusy}
+                      aria-pressed={sync.enabled}
+                      title={sync.enabled ? 'Turn off Head Office sync' : 'Turn on Head Office sync'}
+                    >
+                      <span className="shell-status-toggle-label">{sync.enabled ? 'ON' : 'OFF'}</span>
+                      <span className="shell-status-toggle-text">{sync.enabled ? 'Head Office sync is on' : 'Head Office sync is off'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="shell-status-action"
+                      onClick={() => { void onSyncNow(); setOpenPanel(null) }}
+                      disabled={!sync.enabled || syncBusy}
+                    >
+                      Sync now
+                    </button>
+                    <button type="button" className="shell-status-action" onClick={() => { void onCheckConnection(); setOpenPanel(null) }}>
+                      Check connection
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           ) : null}
         </div>

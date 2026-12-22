@@ -17,6 +17,7 @@ import {
   PaymentMethods,
   PrintReceiptDialog,
   ProductGrid,
+  QRScanDialog,
   QuickServe,
   useDeliveryPlatformSelection,
 } from './components'
@@ -24,7 +25,7 @@ import { CheckoutDialog, type CheckoutPayload } from './components/CheckoutDialo
 import { RecallDialog } from './components/RecallDialog'
 import { FILTER_CHIPS } from './data/sampleData'
 import { filterProducts } from './filterProducts'
-import { archiveBill } from './bill-archive'
+import { archiveBill, findArchivedBill } from './bill-archive'
 import { usePosOrder } from './hooks/usePosOrder'
 import { usePosUi } from './hooks/usePosUi'
 import { useProductCatalog } from './hooks/useProductCatalog'
@@ -119,6 +120,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
   const [printSale, setPrintSale] = useState<PosSaleRecord | null>(null)
   const [printIsReprint, setPrintIsReprint] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
+  const [qrScanOpen, setQrScanOpen] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const terminalId = settingString(settings, 'terminal.id', 'TERM-01')
   const restaurantName = settingString(settings, 'restaurant.name', 'LankaServe RMS')
@@ -313,7 +315,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
     <div className="pos-shell">
       <div className="pos-app">
         <header className="pos-command-header">
-          <POSTopBar onScanBill={() => setScanOpen(true)} />
+          <POSTopBar onScanBill={() => setScanOpen(true)} onScanQR={() => setQrScanOpen(true)} />
           <OrderTypeSelector
             value={ui.orderType}
             onChange={ui.setOrderType}
@@ -474,6 +476,23 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
             onClose={() => setScanOpen(false)}
             onFound={(bill) => {
               setScanOpen(false)
+              setPrintIsReprint(true)
+              setPrintSale(bill)
+            }}
+          />
+        ) : null}
+
+        {qrScanOpen ? (
+          <QRScanDialog
+            open={qrScanOpen}
+            onClose={() => setQrScanOpen(false)}
+            onScanResult={(value) => {
+              setQrScanOpen(false)
+              const bill = findArchivedBill(value)
+              if (!bill) {
+                setNotice(`No bill found for "${value}".`)
+                return
+              }
               setPrintIsReprint(true)
               setPrintSale(bill)
             }}

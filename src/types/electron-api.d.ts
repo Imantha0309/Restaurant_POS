@@ -202,6 +202,7 @@ export interface StaffRecord {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
   createdAt: string
   updatedAt: string
@@ -213,7 +214,17 @@ export interface StaffInput {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
+}
+
+export interface BranchRecord {
+  id: number
+  uid: string | null
+  name: string
+  code: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface AvailabilityRecord {
@@ -236,13 +247,16 @@ export interface AvailabilityInput {
 }
 
 export interface SyncStatus {
+  enabled: boolean
   connected: boolean
+  connectionStatus: 'connected' | 'disconnected' | 'checking' | 'not-configured'
   serverUrl: string | null
   branchCode: string | null
   branchName: string | null
   lastSuccessAt: string | null
   lastError: string | null
   pendingCount: number
+  failedCount: number
   lastPushAttemptAt: string | null
   syncing: boolean
 }
@@ -367,6 +381,8 @@ export interface ElectronApi {
     create(token: string, input: unknown): Promise<IpcResult<StaffRecord>>
     update(token: string, id: number, input: unknown): Promise<IpcResult<StaffRecord>>
     remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    branches(): Promise<IpcResult<BranchRecord[]>>
+    ensureBranches(): Promise<IpcResult<BranchRecord[]>>
     positions: {
       list(token: string): Promise<IpcResult<PositionRecord[]>>
       preview(): Promise<IpcResult<PositionRecord[]>>
@@ -404,7 +420,10 @@ export interface ElectronApi {
     status(): Promise<IpcResult<SyncStatus>>
     connect(token: string, input: { serverUrl: string; code: string }): Promise<IpcResult<SyncStatus>>
     disconnect(token: string): Promise<IpcResult<SyncStatus>>
+    enable(token: string): Promise<IpcResult<SyncStatus>>
+    disable(token: string): Promise<IpcResult<SyncStatus>>
     now(token: string): Promise<IpcResult<SyncStatus>>
+    checkConnection(): Promise<IpcResult<{ status: 'connected' | 'disconnected' | 'checking' | 'not-configured'; serverUrl: string | null }>>
     onApplied(callback: () => void): () => void
   }
   printer: {

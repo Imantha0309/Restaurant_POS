@@ -20,6 +20,7 @@ export interface NewMenuItemInput {
   badge?: string
   tags?: string[]
   modifiers?: string[]
+  isAvailable?: boolean
 }
 
 function toCategoryKey(value: string): CategoryKey {
@@ -139,6 +140,7 @@ export function useProductCatalog(token: string | null = null) {
           badge: input.badge?.trim() || null,
           tags: input.tags ?? [],
           modifiers: input.modifiers ?? [],
+          isAvailable: input.isAvailable ?? true,
         }),
       )
       await refresh()

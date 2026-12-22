@@ -357,6 +357,18 @@
   background: var(--surface-alt, var(--bg));
 }
 
+.add-menu-available {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.add-menu-available input[type="checkbox"] {
+  margin: 0;
+  width: auto;
+  min-height: auto;
+}
+
 /* Manage section empty state */
 .products-manage-empty {
   display: flex;

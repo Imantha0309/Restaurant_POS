@@ -174,6 +174,7 @@ interface StoredStaff {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
   createdAt: string
   updatedAt: string
@@ -195,8 +196,8 @@ const DEMO_POSITIONS: StoredPosition[] = [
 ]
 
 const DEMO_STAFF: StoredStaff[] = [
-  { id: 1, name: 'Alice Perera', email: 'alice@example.com', phone: '0771111111', positionId: 1, branch: 'Main Branch', active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
-  { id: 2, name: 'Nuwan Silva', email: null, phone: '0772222222', positionId: 2, branch: 'Main Branch', active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 1, name: 'Alice Perera', email: 'alice@example.com', phone: '0771111111', positionId: 1, branch: 'Main Branch', branchId: 1, active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
+  { id: 2, name: 'Nuwan Silva', email: null, phone: '0772222222', positionId: 2, branch: 'Main Branch', branchId: 1, active: true, createdAt: '2026-12-01T08:00:00Z', updatedAt: '2026-12-01T08:00:00Z' },
 ]
 
 const DEMO_AVAILABILITY: StoredAvailability[] = [
@@ -259,6 +260,7 @@ function toStaffRecord(s: StoredStaff): StaffRecord {
     phone: s.phone,
     positionId: s.positionId,
     branch: s.branch,
+    branchId: s.branchId,
     active: s.active,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
@@ -737,6 +739,8 @@ export const browserMock: ElectronApi = {
       }
       const branch = String(v.branch ?? '').trim()
       if (branch !== '' && branch !== 'Main Branch') return fail(`Unknown branch "${branch}".`)
+      const branchIdRaw = v.branchId
+      const branchId = branchIdRaw !== null && branchIdRaw !== undefined && branchIdRaw !== '' ? Number(branchIdRaw) : null
       const now = new Date().toISOString()
       const item: StoredStaff = {
         id: nextId(staff),
@@ -745,6 +749,7 @@ export const browserMock: ElectronApi = {
         phone: String(v.phone ?? '').trim(),
         positionId,
         branch,
+        branchId,
         active: v.active !== false,
         createdAt: now,
         updatedAt: now,
@@ -863,6 +868,21 @@ export const browserMock: ElectronApi = {
         writePositionStore(positions.filter((p) => p.id !== itemId))
         return ok({ deleted: true, id: itemId })
       },
+    },
+    branches: async () => {
+      // Browser mock: return the three standard branches as stored data.
+      return ok([
+        { id: 1, uid: 'branch-main', name: 'Main Branch', code: 'BR1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 2, uid: 'branch-colombo-fort', name: 'Colombo Fort Branch', code: 'BR2', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 3, uid: 'branch-kandy', name: 'Kandy Branch', code: 'BR3', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      ])
+    },
+    ensureBranches: async () => {
+      return ok([
+        { id: 1, uid: 'branch-main', name: 'Main Branch', code: 'BR1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 2, uid: 'branch-colombo-fort', name: 'Colombo Fort Branch', code: 'BR2', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+        { id: 3, uid: 'branch-kandy', name: 'Kandy Branch', code: 'BR3', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      ])
     },
     availability: {
       async list() {
@@ -1205,13 +1225,16 @@ export const browserMock: ElectronApi = {
   sync: {
     async status() {
       return ok({
+        enabled: false,
         connected: false,
+        connectionStatus: 'not-configured',
         serverUrl: null,
         branchCode: null,
         branchName: null,
         lastSuccessAt: null,
         lastError: null,
         pendingCount: 0,
+        failedCount: 0,
         lastPushAttemptAt: null,
         syncing: false,
       })
@@ -1222,8 +1245,17 @@ export const browserMock: ElectronApi = {
     async disconnect() {
       return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
     },
+    async enable() {
+      return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
+    },
+    async disable() {
+      return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
+    },
     async now() {
       return { ok: false, error: 'Head office sync is only available in the desktop app.', code: 'MOCK_UNAVAILABLE' }
+    },
+    async checkConnection() {
+      return ok({ status: 'not-configured' as const, serverUrl: null })
     },
     onApplied() {
       return () => {}

@@ -13,13 +13,16 @@ import type {
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
 
 interface SyncStatus {
+  enabled: boolean
   connected: boolean
+  connectionStatus: 'connected' | 'disconnected' | 'checking' | 'not-configured'
   serverUrl: string | null
   branchCode: string | null
   branchName: string | null
   lastSuccessAt: string | null
   lastError: string | null
   pendingCount: number
+  failedCount: number
   lastPushAttemptAt: string | null
   syncing: boolean
 }
@@ -164,6 +167,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('staff:update', token, id, input),
     remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
       ipcRenderer.invoke('staff:remove', token, id),
+    branches: (): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('staff:branches'),
+    ensureBranches: (): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('staff:ensureBranches'),
     positions: {
       list: (token: string): Promise<IpcResult<unknown[]>> =>
         ipcRenderer.invoke('staff:positions', token),
@@ -382,7 +389,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:connect', token, input),
     disconnect: (token: string): Promise<IpcResult<SyncStatus>> =>
       ipcRenderer.invoke('sync:disconnect', token),
+    enable: (token: string): Promise<IpcResult<SyncStatus>> =>
+      ipcRenderer.invoke('sync:enable', token),
+    disable: (token: string): Promise<IpcResult<SyncStatus>> =>
+      ipcRenderer.invoke('sync:disable', token),
     now: (token: string): Promise<IpcResult<SyncStatus>> => ipcRenderer.invoke('sync:now', token),
+    checkConnection: (): Promise<IpcResult<{ status: 'connected' | 'disconnected' | 'checking' | 'not-configured'; serverUrl: string | null }>> =>
+      ipcRenderer.invoke('sync:checkConnection'),
     onApplied: (callback: () => void): (() => void) => {
       const listener = () => callback()
       ipcRenderer.on('sync:applied', listener)

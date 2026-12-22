@@ -1,6 +1,7 @@
 import type { PosSaleRecord } from '../../../types/electron-api'
 import { formatLkr } from '../../../utils/currency'
 import { ReceiptBarcode } from './ReceiptBarcode'
+import { ReceiptQRCode } from './ReceiptQRCode'
 
 export type PaperWidth = '58' | '80'
 
@@ -177,6 +178,7 @@ export function ReceiptView({
       <footer className="pos-receipt-foot">
         <div className="pos-receipt-barcode-wrap">
           <ReceiptBarcode value={barcode} height={paperWidth === '58' ? 42 : 54} moduleWidth={paperWidth === '58' ? 1.1 : 1.5} />
+          <ReceiptQRCode value={barcode} moduleSize={paperWidth === '58' ? 2.5 : 3.5} />
         </div>
         <p className="pos-receipt-barcode-value">{barcode}</p>
         {scanHint ? <p className="pos-receipt-hint">{scanHint}</p> : null}

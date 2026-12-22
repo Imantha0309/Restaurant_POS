@@ -4,7 +4,6 @@ import { AppError } from './error-handling'
 import { assertFeatureWritable } from './feature-service'
 import { assertPolicy } from './policy-service'
 import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
-import { getSettings } from './settings-service'
 
 export interface PositionRecord {
   id: number
@@ -12,6 +11,15 @@ export interface PositionRecord {
   name: string
   description: string
   sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface BranchRecord {
+  id: number
+  uid: string | null
+  name: string
+  code: string
   createdAt: string
   updatedAt: string
 }
@@ -30,6 +38,7 @@ export interface StaffRecord {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
   createdAt: string
   updatedAt: string
@@ -41,6 +50,7 @@ export interface StaffInput {
   phone: string
   positionId: number | null
   branch: string
+  branchId: number | null
   active: boolean
 }
 
@@ -81,7 +91,17 @@ interface StaffRow {
   phone: string
   position_id: number | null
   branch: string
+  branch_id: number | null
   active: number
+  created_at: string
+  updated_at: string
+}
+
+interface BranchRow {
+  id: number
+  uid: string | null
+  name: string
+  code: string
   created_at: string
   updated_at: string
 }
@@ -203,7 +223,16 @@ function normalizeStaffInput(raw: unknown): StaffInput {
     branch = value.branch.trim()
   }
   const active = value.active === undefined ? true : bool(value.active, 'Active')
-  return { name, email, phone, positionId, branch, active }
+
+  let branchId: number | null = null
+  if (value.branchId !== null && value.branchId !== undefined && value.branchId !== '') {
+    if (typeof value.branchId !== 'number' || !Number.isInteger(value.branchId)) {
+      throw new AppError('VALIDATION_ERROR', 'Branch id must be a whole number.')
+    }
+    branchId = value.branchId
+  }
+
+  return { name, email, phone, positionId, branch, branchId, active }
 }
 
 function normalizeAvailabilityInput(raw: unknown): AvailabilityInput {
@@ -244,6 +273,7 @@ function toStaffRecord(row: StaffRow): StaffRecord {
     phone: row.phone,
     positionId: row.position_id,
     branch: row.branch,
+    branchId: row.branch_id,
     active: row.active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -268,7 +298,7 @@ const SELECT_POSITIONS = `SELECT id, uid, name, description, sort_order, created
   FROM positions
  ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC`
 
-const SELECT_STAFF = `SELECT id, uid, name, email, phone, position_id, branch, active, created_at, updated_at
+const SELECT_STAFF = `SELECT id, uid, name, email, phone, position_id, branch, branch_id, active, created_at, updated_at
   FROM staff
  ORDER BY name COLLATE NOCASE ASC, id ASC`
 
@@ -292,7 +322,7 @@ function requirePosition(id: number): PositionRecord {
 
 function requireStaff(id: number): StaffRecord {
   const row = sqliteAdapter.queryOne<StaffRow>(
-    `SELECT id, uid, name, email, phone, position_id, branch, active, created_at, updated_at
+    `SELECT id, uid, name, email, phone, position_id, branch, branch_id, active, created_at, updated_at
        FROM staff WHERE id = ?`,
     [id],
   )
@@ -349,19 +379,65 @@ function assertUniqueEmail(email: string, excludeId?: number): void {
   }
 }
 
-function knownBranches(): string[] {
-  const settings = getSettings()
-  const names = new Set<string>()
-  const branchName = settings['branch.name']
-  if (typeof branchName === 'string' && branchName.trim() !== '') {
-    names.add(branchName.trim())
+function listBranchesFromDb(): BranchRow[] {
+  try {
+    return sqliteAdapter.query<BranchRow>(
+      'SELECT id, uid, name, code, created_at, updated_at FROM branches ORDER BY name COLLATE NOCASE ASC, id ASC',
+    )
+  } catch {
+    return []
   }
-  return [...names]
+}
+
+export function listBranches(): BranchRecord[] {
+  return listBranchesFromDb().map((row) => ({
+    id: row.id,
+    uid: row.uid,
+    name: row.name,
+    code: row.code,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }))
+}
+
+export function ensureBranches(): BranchRecord[] {
+  const existing = listBranchesFromDb()
+  const byName = new Map(existing.map((row) => [row.name, row]))
+
+  const standard: Array<{ name: string; code: string }> = [
+    { name: 'Main Branch', code: 'BR1' },
+    { name: 'Colombo Fort Branch', code: 'BR2' },
+    { name: 'Kandy Branch', code: 'BR3' },
+  ]
+
+  const created: BranchRecord[] = []
+  for (const branch of standard) {
+    if (!byName.has(branch.name)) {
+      const result = sqliteAdapter.execute(
+        `INSERT INTO branches (name, code) VALUES (?, ?)`,
+        [branch.name, branch.code],
+      )
+      const row = sqliteAdapter.queryOne<BranchRow>(
+        'SELECT id, uid, name, code, created_at, updated_at FROM branches WHERE id = ?',
+        [result.lastInsertRowid],
+      )!
+      created.push({
+        id: row.id,
+        uid: row.uid,
+        name: row.name,
+        code: row.code,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })
+    }
+  }
+  return listBranches()
 }
 
 function validateBranch(branch: string): void {
   if (branch === '') return
-  if (!knownBranches().includes(branch)) {
+  const branches = listBranchesFromDb()
+  if (!branches.some((row) => row.name === branch || row.code === branch)) {
     throw new AppError('VALIDATION_ERROR', `Unknown branch "${branch}".`)
   }
 }
@@ -480,9 +556,9 @@ export function createStaff(input: unknown, actor: ActorContext): StaffRecord {
   }
 
   const result = sqliteAdapter.execute(
-    `INSERT INTO staff (name, email, phone, position_id, branch, active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
-    [data.name, data.email, data.phone, data.positionId, data.branch, data.active ? 1 : 0],
+    `INSERT INTO staff (name, email, phone, position_id, branch, branch_id, active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))`,
+    [data.name, data.email, data.phone, data.positionId, data.branch, data.branchId, data.active ? 1 : 0],
   )
   const created = requireStaff(result.lastInsertRowid)
   recordAudit({
@@ -513,9 +589,9 @@ export function updateStaff(idInput: unknown, input: unknown, actor: ActorContex
 
   sqliteAdapter.execute(
     `UPDATE staff
-        SET name = ?, email = ?, phone = ?, position_id = ?, branch = ?, active = ?, updated_at = datetime('now')
+        SET name = ?, email = ?, phone = ?, position_id = ?, branch = ?, branch_id = ?, active = ?, updated_at = datetime('now')
       WHERE id = ?`,
-    [data.name, data.email, data.phone, data.positionId, data.branch, data.active ? 1 : 0, id],
+    [data.name, data.email, data.phone, data.positionId, data.branch, data.branchId, data.active ? 1 : 0, id],
   )
   const after = requireStaff(id)
   recordAudit({

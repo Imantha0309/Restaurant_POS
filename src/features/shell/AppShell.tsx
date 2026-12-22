@@ -214,10 +214,15 @@ export function AppShell() {
           settings={settings}
           devices={devices}
           sync={sync.status}
-          stale={sync.stale}
-          syncLabel={sync.syncLabel}
           lastSyncLabel={sync.lastSyncLabel}
-          onRefreshSync={sync.refresh}
+          connectionLabel={sync.connectionLabel}
+          syncError={sync.error}
+          onEnableSync={sync.enable}
+          onDisableSync={sync.disable}
+          onSyncNow={sync.syncNow}
+          onCheckConnection={sync.checkConnection}
+          onConfigureServer={() => routerNavigate('/settings')}
+          syncBusy={sync.busy}
           multiBranchEnabled={effectiveIsEnabled('multi_branch')}
           onLogout={() => void logout()}
           onSignIn={() => setSignInOpen(true)}

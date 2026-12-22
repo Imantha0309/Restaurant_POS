@@ -27,6 +27,7 @@ interface SyncConnectionRow {
   branch_name: string | null
   connected_at: string | null
   updated_at: string | null
+  enabled: number
 }
 
 interface SyncStateRow {
@@ -35,16 +36,22 @@ interface SyncStateRow {
   last_success_at: string | null
   last_error: string | null
   last_push_attempt_at: string | null
+  failed_count: number
 }
 
+export type ConnectionStatus = 'connected' | 'disconnected' | 'checking' | 'not-configured'
+
 export interface SyncStatus {
+  enabled: boolean
   connected: boolean
+  connectionStatus: ConnectionStatus
   serverUrl: string | null
   branchCode: string | null
   branchName: string | null
   lastSuccessAt: string | null
   lastError: string | null
   pendingCount: number
+  failedCount: number
   lastPushAttemptAt: string | null
   syncing: boolean
 }
@@ -162,7 +169,7 @@ function readConnection(): SyncConnectionRow | null {
   try {
     return (
       sqliteAdapter.queryOne<SyncConnectionRow>(
-        `SELECT server_url, branch_id, branch_code, branch_name, connected_at, updated_at
+        `SELECT server_url, branch_id, branch_code, branch_name, connected_at, updated_at, enabled
            FROM sync_connection WHERE id = 1`,
       ) ?? null
     )
@@ -175,12 +182,12 @@ function readState(): SyncStateRow {
   try {
     return (
       sqliteAdapter.queryOne<SyncStateRow>(
-        `SELECT applying, pull_cursor, last_success_at, last_error, last_push_attempt_at
+        `SELECT applying, pull_cursor, last_success_at, last_error, last_push_attempt_at, failed_count
            FROM sync_state WHERE id = 1`,
-      ) ?? { applying: 0, pull_cursor: null, last_success_at: null, last_error: null, last_push_attempt_at: null }
+      ) ?? { applying: 0, pull_cursor: null, last_success_at: null, last_error: null, last_push_attempt_at: null, failed_count: 0 }
     )
   } catch {
-    return { applying: 0, pull_cursor: null, last_success_at: null, last_error: null, last_push_attempt_at: null }
+    return { applying: 0, pull_cursor: null, last_success_at: null, last_error: null, last_push_attempt_at: null, failed_count: 0 }
   }
 }
 
@@ -252,9 +259,10 @@ function setConnection(fields: Partial<SyncConnectionRow>): void {
   const next = { ...current, ...fields, updated_at: nowIso() }
   sqliteAdapter.execute(
     `UPDATE sync_connection
-        SET server_url = ?, branch_id = ?, branch_code = ?, branch_name = ?, connected_at = ?, updated_at = ?
+        SET server_url = ?, branch_id = ?, branch_code = ?, branch_name = ?,
+            connected_at = ?, updated_at = ?, enabled = ?
       WHERE id = 1`,
-    [next.server_url, next.branch_id, next.branch_code, next.branch_name, next.connected_at, next.updated_at],
+    [next.server_url, next.branch_id, next.branch_code, next.branch_name, next.connected_at, next.updated_at, next.enabled],
   )
 }
 
@@ -286,19 +294,36 @@ export function getSyncStatus(): SyncStatus {
   const connection = readConnection()
   const state = readState()
   let pendingCount = 0
+  let failedCount = 0
   try {
     pendingCount = sqliteAdapter.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM sync_outbox')?.count ?? 0
+    failedCount = state.failed_count ?? 0
   } catch {
     pendingCount = 0
+    failedCount = 0
+  }
+  const configured = Boolean(connection?.server_url && connection?.branch_id)
+  const hasToken = Boolean(loadToken())
+  const enabled = Boolean(connection?.enabled)
+  let connectionStatus: ConnectionStatus = 'not-configured'
+  if (!configured) {
+    connectionStatus = 'not-configured'
+  } else if (!hasToken) {
+    connectionStatus = 'disconnected'
+  } else {
+    connectionStatus = 'connected'
   }
   return {
-    connected: Boolean(connection?.server_url && connection?.branch_id && loadToken()),
+    enabled,
+    connected: Boolean(connection?.server_url && connection?.branch_id && hasToken),
+    connectionStatus,
     serverUrl: connection?.server_url ?? null,
     branchCode: connection?.branch_code ?? null,
     branchName: connection?.branch_name ?? null,
     lastSuccessAt: state.last_success_at,
     lastError: state.last_error,
     pendingCount,
+    failedCount,
     lastPushAttemptAt: state.last_push_attempt_at,
     syncing: syncing || pulling,
   }
@@ -389,6 +414,107 @@ export function disconnectSync(actor: ActorContext): SyncStatus {
     recordRef: before?.branch_code ? `branch:${before.branch_code}` : null,
     before: { branchCode: before?.branch_code ?? null },
     after: { connected: false },
+  })
+  return getSyncStatus()
+}
+
+function isSyncEnabled(): boolean {
+  const connection = readConnection()
+  return Boolean(connection?.enabled)
+}
+
+export function setSyncEnabled(enabled: boolean, actor: ActorContext): SyncStatus {
+  requireContextPermission(actor, 'settings.manage')
+  const before = readConnection()
+  setConnection({ enabled: enabled ? 1 : 0 })
+  recordAudit({
+    userId: actor.userId,
+    action: enabled ? 'sync.enabled' : 'sync.disabled',
+    module: 'settings',
+    recordRef: before?.branch_code ? `branch:${before.branch_code}` : null,
+    before: { enabled: Boolean(before?.enabled) },
+    after: { enabled },
+  })
+  if (enabled) {
+    startSyncScheduler()
+  } else {
+    stopSyncScheduler()
+  }
+  return getSyncStatus()
+}
+
+/** Check whether the configured Head Office server is reachable. */
+export async function checkConnection(): Promise<{ status: ConnectionStatus; serverUrl: string | null }> {
+  const connection = readConnection()
+  const serverUrl = connection?.server_url ?? null
+  if (!serverUrl) {
+    return { status: 'not-configured', serverUrl: null }
+  }
+  try {
+    const response = await fetch(`${serverUrl}/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (response.ok) {
+      return { status: 'connected', serverUrl }
+    }
+    return { status: 'disconnected', serverUrl }
+  } catch {
+    return { status: 'disconnected', serverUrl }
+  }
+}
+
+export async function enableSync(token: unknown, actor: ActorContext): Promise<SyncStatus> {
+  requireContextPermission(actor, 'settings.manage')
+  if (typeof token !== 'string' || !token) {
+    throw new AppError('VALIDATION_ERROR', 'Session token is required.')
+  }
+
+  const connection = readConnection()
+  if (!connection?.server_url) {
+    throw new AppError('SYNC_NOT_CONFIGURED', 'Head Office server is not configured.')
+  }
+  if (!connection.branch_id) {
+    throw new AppError('SYNC_NOT_CONFIGURED', 'Branch identity is not set. Connect to Head Office first.')
+  }
+  const hasToken = Boolean(loadToken())
+  if (!hasToken) {
+    throw new AppError('SYNC_NOT_CONFIGURED', 'Authentication credentials are missing. Connect to Head Office first.')
+  }
+
+  // Check network / server availability without throwing on transient failure.
+  const connectionCheck = await checkConnection()
+  if (connectionCheck.status === 'not-configured') {
+    throw new AppError('SYNC_NOT_CONFIGURED', 'Head Office server is not configured.')
+  }
+
+  setConnection({ enabled: 1 })
+  recordAudit({
+    userId: actor.userId,
+    action: 'sync.enabled',
+    module: 'settings',
+    recordRef: `branch:${connection.branch_code ?? 'unknown'}`,
+    before: { enabled: false },
+    after: { enabled: true, serverUrl: connection.server_url },
+  })
+  startSyncScheduler()
+  // Kick off an initial push in the background; never block the caller.
+  void pushPending()
+  return getSyncStatus()
+}
+
+export function disableSync(actor: ActorContext): SyncStatus {
+  requireContextPermission(actor, 'settings.manage')
+  const before = readConnection()
+  setConnection({ enabled: 0 })
+  stopSyncScheduler()
+  recordAudit({
+    userId: actor.userId,
+    action: 'sync.disabled',
+    module: 'settings',
+    recordRef: before?.branch_code ? `branch:${before.branch_code}` : null,
+    before: { enabled: Boolean(before?.enabled) },
+    after: { enabled: false },
   })
   return getSyncStatus()
 }
@@ -535,6 +661,9 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
   if (!connection?.server_url || !connection.branch_id || !token) {
     return getSyncStatus()
   }
+  if (!isSyncEnabled()) {
+    return getSyncStatus()
+  }
   if (syncing) return getSyncStatus()
   const now = Date.now()
   if (now < nextAllowedAt) return getSyncStatus()
@@ -547,7 +676,7 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
       [BATCH_SIZE],
     )
     if (outbox.length === 0) {
-      setSyncState({ last_error: null, last_success_at: readState().last_success_at ?? nowIso() })
+      setSyncState({ last_error: null, last_success_at: readState().last_success_at ?? nowIso(), failed_count: 0 })
       backoffMs = 0
       nextAllowedAt = 0
       return getSyncStatus()
@@ -600,7 +729,7 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
 
     if (payloadEntries.length === 0) {
       sqliteAdapter.execute('DELETE FROM sync_outbox WHERE seq <= ?', [maxSeq])
-      setSyncState({ last_success_at: nowIso(), last_error: null })
+      setSyncState({ last_success_at: nowIso(), last_error: null, failed_count: 0 })
       backoffMs = 0
       nextAllowedAt = 0
       return getSyncStatus()
@@ -632,13 +761,14 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
 
     const ackedSeq = typeof body.ackedSeq === 'number' ? body.ackedSeq : maxSeq
     sqliteAdapter.execute('DELETE FROM sync_outbox WHERE seq <= ?', [ackedSeq])
-    setSyncState({ last_success_at: nowIso(), last_error: null })
+    setSyncState({ last_success_at: nowIso(), last_error: null, failed_count: 0 })
     backoffMs = 0
     nextAllowedAt = 0
     return getSyncStatus()
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    setSyncState({ last_error: message })
+    const state = readState()
+    setSyncState({ last_error: message, failed_count: Number(state.failed_count) + 1 })
     backoffMs = backoffMs === 0 ? 5_000 : Math.min(MAX_BACKOFF_MS, Math.round(backoffMs * 1.8))
     nextAllowedAt = Date.now() + backoffMs
     return getSyncStatus()
@@ -1261,6 +1391,9 @@ export async function pullPending(): Promise<SyncStatus> {
   if (!connection?.server_url || !connection.branch_id || !token) {
     return getSyncStatus()
   }
+  if (!isSyncEnabled()) {
+    return getSyncStatus()
+  }
   if (pulling || syncing) return getSyncStatus()
   pulling = true
   try {
@@ -1309,7 +1442,7 @@ export async function pullPending(): Promise<SyncStatus> {
         setSyncState({ pull_cursor: String(nextCursor) })
       }
       cursor = nextCursor
-      setSyncState({ last_success_at: nowIso(), last_error: null })
+      setSyncState({ last_success_at: nowIso(), last_error: null, failed_count: 0 })
       backoffMs = 0
       nextAllowedAt = 0
       if (!body.hasMore || changes.length === 0) break
@@ -1318,7 +1451,8 @@ export async function pullPending(): Promise<SyncStatus> {
     return getSyncStatus()
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    setSyncState({ last_error: message, applying: 0 })
+    const state = readState()
+    setSyncState({ last_error: message, applying: 0, failed_count: Number(state.failed_count) + 1 })
     backoffMs = backoffMs === 0 ? 5_000 : Math.min(MAX_BACKOFF_MS, Math.round(backoffMs * 1.8))
     nextAllowedAt = Date.now() + backoffMs
     return getSyncStatus()
@@ -1338,6 +1472,8 @@ export async function syncNow(): Promise<SyncStatus> {
 
 export function startSyncScheduler(): void {
   if (syncTimer) return
+  // Only run automatic sync when the user has switched it on.
+  if (!isSyncEnabled()) return
   // Best effort: don't crash app startup if sync tables are missing yet.
   try {
     getSyncStatus()
@@ -1359,6 +1495,7 @@ export function stopSyncScheduler(): void {
 }
 
 export function scheduleSyncSoon(): void {
-  // Called after a local sale/change; never blocks caller.
+  // Called after a local sale/change; never blocks caller. No-op when sync is off.
+  if (!isSyncEnabled()) return
   setTimeout(() => void syncNow(), 1_000)
 }
