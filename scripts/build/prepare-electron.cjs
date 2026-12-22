@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const dir = path.join(__dirname, '..', 'dist-electron')
+const dir = path.join(__dirname, '..', '..', 'dist-electron')
 
 fs.mkdirSync(dir, { recursive: true })
 fs.writeFileSync(

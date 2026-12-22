@@ -5,6 +5,7 @@ import { getElectronApi, unwrap, usingBrowserMock } from '../../services/ipc'
 import type { AuthIdentity } from '../../types/electron-api'
 import { AdminAudit } from './AdminAudit'
 import { AdminBackups } from './AdminBackups'
+import { AdminDevices } from './AdminDevices'
 import { AdminFeatures } from './AdminFeatures'
 import { AdminUsers } from './AdminUsers'
 import { SettingsField } from './SettingsField'
@@ -28,6 +29,7 @@ const MOCK_PERMISSIONS = [
   'users.manage',
   'roles.manage',
   'features.manage',
+  'devices.manage',
   'backup.create',
   'backup.restore',
   'audit.view',
@@ -227,6 +229,7 @@ export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: Sett
           {permissions.includes('users.view') ? (
             <AdminUsers token={token ?? ''} canManage={permissions.includes('users.manage')} />
           ) : null}
+          {permissions.includes('devices.manage') ? <AdminDevices token={token ?? ''} /> : null}
           {permissions.includes('features.manage') ? (
             <AdminFeatures token={token ?? ''} canManage={permissions.includes('features.manage')} />
           ) : null}

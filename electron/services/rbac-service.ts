@@ -28,6 +28,17 @@ export const PERMISSION_KEYS = [
   'audit.view',
   'backup.create',
   'backup.restore',
+  'orders.create',
+  'payments.take',
+  'orders.cancelSent',
+  'refunds.issue',
+  'discount.apply',
+  'kitchen.updateStatus',
+  'menu.markSoldOut',
+  'reports.viewAll',
+  'reports.viewBranch',
+  'reports.viewShift',
+  'devices.manage',
 ] as const
 
 export type RoleKey = (typeof ROLE_KEYS)[number]

@@ -20,6 +20,9 @@ export interface NewMenuItemInput {
   badge?: string
   tags?: string[]
   modifiers?: string[]
+  station?: string
+  taxGroup?: string
+  recipe?: Array<{ inventoryItemId: number; quantity: number }>
   isAvailable?: boolean
 }
 
@@ -140,6 +143,9 @@ export function useProductCatalog(token: string | null = null) {
           badge: input.badge?.trim() || null,
           tags: input.tags ?? [],
           modifiers: input.modifiers ?? [],
+          station: input.station ?? 'kitchen',
+          taxGroup: input.taxGroup ?? 'standard',
+          recipe: input.recipe ?? [],
           isAvailable: input.isAvailable ?? true,
         }),
       )

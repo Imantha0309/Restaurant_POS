@@ -5,9 +5,13 @@ import type { NewMenuItemInput } from '../pos/hooks/useProductCatalog'
 interface AddMenuItemDialogProps {
   open: boolean
   categories: Array<{ key: string; name: string }>
+  inventoryItems: Array<{ id: number; name: string; unit: string }>
   onClose: () => void
   onAdd: (input: NewMenuItemInput) => Promise<unknown> | unknown
 }
+
+const STATIONS = ['kitchen', 'bar', 'grill', 'cold', 'bakery']
+const TAX_GROUPS = ['standard', 'zero', 'exempt']
 
 const INITIAL_FORM = {
   name: '',
@@ -18,11 +22,25 @@ const INITIAL_FORM = {
   image: '',
   category: 'hot-dishes',
   badge: '',
+  station: 'kitchen',
+  taxGroup: 'standard',
   isAvailable: 'true',
 }
 
-export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuItemDialogProps) {
+interface RecipeDraft {
+  inventoryItemId: string
+  quantity: string
+}
+
+export function AddMenuItemDialog({
+  open,
+  categories,
+  inventoryItems,
+  onClose,
+  onAdd,
+}: AddMenuItemDialogProps) {
   const [form, setForm] = useState(INITIAL_FORM)
+  const [recipe, setRecipe] = useState<RecipeDraft[]>([])
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -37,7 +55,10 @@ export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuI
     form.image !== INITIAL_FORM.image ||
     form.category !== INITIAL_FORM.category ||
     form.badge !== INITIAL_FORM.badge ||
-    form.isAvailable !== INITIAL_FORM.isAvailable
+    form.station !== INITIAL_FORM.station ||
+    form.taxGroup !== INITIAL_FORM.taxGroup ||
+    form.isAvailable !== INITIAL_FORM.isAvailable ||
+    recipe.length > 0
 
   const update = useCallback(
     (key: keyof typeof INITIAL_FORM, value: string) => {
@@ -47,6 +68,12 @@ export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuI
     },
     [],
   )
+
+  const updateRecipe = (index: number, patch: Partial<RecipeDraft>) => {
+    setRecipe((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+    setDirty(true)
+    setError(null)
+  }
 
   const handleImageFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -95,6 +122,22 @@ export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuI
       setError('Please select a valid category.')
       return
     }
+    const recipeLines = recipe.map((row) => ({
+      inventoryItemId: Number(row.inventoryItemId),
+      quantity: Number(row.quantity),
+    }))
+    if (
+      recipe.some(
+        (row) => !row.inventoryItemId || !Number.isFinite(Number(row.quantity)) || Number(row.quantity) <= 0,
+      )
+    ) {
+      setError('Every ingredient needs a stock item and a quantity greater than zero.')
+      return
+    }
+    if (new Set(recipeLines.map((line) => line.inventoryItemId)).size !== recipeLines.length) {
+      setError('A stock item can appear only once in the recipe.')
+      return
+    }
 
     setSaving(true)
     try {
@@ -107,9 +150,13 @@ export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuI
         image: form.image.trim(),
         category: form.category as NewMenuItemInput['category'],
         badge: form.badge.trim() || undefined,
+        station: form.station,
+        taxGroup: form.taxGroup,
+        recipe: recipeLines,
         isAvailable: form.isAvailable === 'true',
       })
       setForm(INITIAL_FORM)
+      setRecipe([])
       setDirty(false)
       if (fileRef.current) fileRef.current.value = ''
       onClose()
@@ -211,6 +258,83 @@ export function AddMenuItemDialog({ open, categories, onClose, onAdd }: AddMenuI
                 <span>Badge</span>
                 <input value={form.badge} onChange={(e) => update('badge', e.target.value)} placeholder="e.g. New, Popular" />
               </label>
+            </div>
+
+            <div className="add-menu-form-grid">
+              <label className="add-menu-field">
+                <span>Kitchen station</span>
+                <select value={form.station} onChange={(e) => update('station', e.target.value)}>
+                  {STATIONS.map((station) => (
+                    <option key={station} value={station}>{station}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="add-menu-field">
+                <span>Tax group</span>
+                <select value={form.taxGroup} onChange={(e) => update('taxGroup', e.target.value)}>
+                  {TAX_GROUPS.map((group) => (
+                    <option key={group} value={group}>{group}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="add-menu-recipe">
+              <div className="add-menu-recipe-head">
+                <span>Recipe (ingredients)</span>
+                <button
+                  type="button"
+                  className="pos-dialog-btn"
+                  onClick={() => {
+                    setRecipe((current) => [...current, { inventoryItemId: '', quantity: '1' }])
+                    setDirty(true)
+                  }}
+                  disabled={inventoryItems.length === 0}
+                >
+                  Add ingredient
+                </button>
+              </div>
+              {inventoryItems.length === 0 ? (
+                <p className="add-menu-recipe-empty">Add stock items in Inventory to build a recipe.</p>
+              ) : recipe.length === 0 ? (
+                <p className="add-menu-recipe-empty">No ingredients yet. Stock is deducted from this list when an order is sent.</p>
+              ) : (
+                recipe.map((row, index) => (
+                  <div className="add-menu-recipe-row" key={index}>
+                    <select
+                      value={row.inventoryItemId}
+                      onChange={(event) => updateRecipe(index, { inventoryItemId: event.target.value })}
+                      aria-label="Ingredient"
+                    >
+                      <option value="">Choose stock item</option>
+                      {inventoryItems.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} ({item.unit})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0.001"
+                      step="0.001"
+                      value={row.quantity}
+                      onChange={(event) => updateRecipe(index, { quantity: event.target.value })}
+                      aria-label="Quantity"
+                    />
+                    <button
+                      type="button"
+                      className="pos-dialog-btn"
+                      onClick={() => {
+                        setRecipe((current) => current.filter((_, i) => i !== index))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
 
             <div className="add-menu-form-grid">

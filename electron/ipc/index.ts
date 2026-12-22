@@ -3,16 +3,21 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import path from 'node:path'
 
 import {
+  changePin,
   createUser,
+  listPinUsers,
   listUsers,
   login,
+  loginWithPin,
   logout as logoutSession,
   requirePermission,
+  setPin,
   setUserActive,
   setupOwner,
   validateSession,
 } from '../services/auth-service'
 import { listBackups, createBackup, restoreBackup } from '../services/backup-service'
+import { createPairingCode, listDevices, pairDevice, revokeDevice } from '../services/device-service'
 import { handleIpc, handleIpcAsync } from '../services/error-handling'
 import {
   applyPreset,
@@ -58,7 +63,7 @@ import {
   updatePosition,
   updateStaff,
 } from '../services/staff-service'
-import { createCustomer, listCustomers, getCustomer, updateCustomer, removeCustomer } from '../services/customers-service'
+import { createCustomer, listCustomers, getCustomer, updateCustomer, removeCustomer, type CreateCustomerInput } from '../services/customers-service'
 import { sqliteAdapter } from '../services/database-adapter'
 import { getSettings, updateSettings } from '../services/settings-service'
 import { registerTablesIpcHandlers } from './tables-handlers'
@@ -71,7 +76,7 @@ function integer(value: unknown, label: string): number {
 
 /** Audit columns are stored as JSON text; a corrupt row must not break the list. */
 function parseStoredJson(value: string | null): unknown {
-  if (value === null); return null
+  if (value === null) return null
   try {
     return JSON.parse(value) as unknown
   } catch {
@@ -102,6 +107,22 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('auth:createUser', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid user details.') }; const value = input as Record<string, unknown>; return createUser({ username: value.username, fullName: value.fullName, password: value.password, roleKeys: value.roleKeys }, actor) }))
 
   ipcMain.handle('auth:setUserActive', (_event, token: unknown, userId: unknown, isActive: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof userId !== 'number' || typeof isActive !== 'boolean') { throw new Error('Invalid user update request.') }; return setUserActive(userId, isActive, actor) }))
+
+  ipcMain.handle('auth:listPinUsers', () => handleIpc(() => listPinUsers()))
+
+  ipcMain.handle('auth:loginPin', (_event, userId: unknown, pin: unknown) => handleIpc(() => loginWithPin(userId, pin)))
+
+  ipcMain.handle('auth:setPin', (_event, token: unknown, userId: unknown, pin: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); return setPin(userId, pin, actor) }))
+
+  ipcMain.handle('auth:changePin', (_event, token: unknown, currentPin: unknown, newPin: unknown) => handleIpc(() => { const actor = validateSession(token); return changePin(currentPin, newPin, actor) }))
+
+  ipcMain.handle('devices:createPairingCode', (_event, token: unknown, name: unknown) => handleIpc(() => { const actor = requirePermission(token, 'devices.manage'); return createPairingCode(name, actor) }))
+
+  ipcMain.handle('devices:pair', (_event, code: unknown) => handleIpc(() => pairDevice(code)))
+
+  ipcMain.handle('devices:list', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'devices.manage'); return listDevices(actor) }))
+
+  ipcMain.handle('devices:revoke', (_event, token: unknown, id: unknown) => handleIpc(() => { const actor = requirePermission(token, 'devices.manage'); return revokeDevice(id, actor) }))
 
   ipcMain.handle('rbac:listRoles', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'roles.manage'); return listRoles() }))
 
@@ -194,7 +215,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('delivery:updateStatus', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { requirePermission(token, 'delivery_platforms.manage'); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const orderId = payload.orderId ?? 0; const newStatus = payload.newStatus ?? payload.status ?? ''; if (!orderId || !newStatus) { throw new Error('Order ID and status are required.') }; const validStatuses = ['new', 'preparing', 'ready', 'completed', 'cancelled', 'rejected']; if (!validStatuses.includes(newStatus)) { throw new Error(`Invalid status: ${newStatus}`) }; const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; platform_payment_status: string }>('SELECT id, platform, external_order_id, platform_payment_status FROM table_orders WHERE id = ?', [orderId]); if (!order) { throw new Error('Order not found.') }; if (newStatus === 'completed' && order.platform_payment_status === 'prepaid') { }; sqliteAdapter.execute(`UPDATE table_orders SET status = ?, updated_at = datetime('now') WHERE id = ?`, [newStatus, orderId]); return { ok: true, data: { success: true, orderId, newStatus } } }))
 
   ipcMain.handle('delivery:webhook:ubereats', (_event, token: unknown, payload: unknown) => handleIpcAsync(async () => {
-    const actor = requirePermission(token, 'delivery_platforms.manage'); const webhookPayload = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, any>; const signature = webhookPayload?.['x-ubermarket-signature'] ?? ''
+    requirePermission(token, 'delivery_platforms.manage'); const webhookPayload = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, any>; const signature = webhookPayload?.['x-ubermarket-signature'] ?? ''
     const timestamp = webhookPayload?.['x-ubermarket-timestamp'] ?? ''
     const orderId = webhookPayload?.order?.order_id ?? ''
     const eventType = webhookPayload?.event_type ?? ''
@@ -229,15 +250,15 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('menu:updateCategory', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); const result = updateCategory(id, input, actor); scheduleSyncSoon(); return result }))
 
-  ipcMain.handle('menu:archiveCategory', (_event, token: unknown, id: unknown, archived: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); if (typeof archived !== 'boolean'); throw new Error('Archive flag must be true or false.'); const result = archiveCategory(id, archived, actor); scheduleSyncSoon(); return result }))
+  ipcMain.handle('menu:archiveCategory', (_event, token: unknown, id: unknown, archived: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); if (typeof archived !== 'boolean') throw new Error('Archive flag must be true or false.'); const result = archiveCategory(id, archived, actor); scheduleSyncSoon(); return result }))
 
   ipcMain.handle('menu:createProduct', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); const result = createProduct(input, actor); scheduleSyncSoon(); return result }))
 
   ipcMain.handle('menu:updateProduct', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); const result = updateProduct(id, input, actor); scheduleSyncSoon(); return result }))
 
-  ipcMain.handle('menu:archiveProduct', (_event, token: unknown, id: unknown, archived: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); if (typeof archived !== 'boolean'); throw new Error('Archive flag must be true or false.'); const result = archiveProduct(id, archived, actor); scheduleSyncSoon(); return result }))
+  ipcMain.handle('menu:archiveProduct', (_event, token: unknown, id: unknown, archived: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); if (typeof archived !== 'boolean') throw new Error('Archive flag must be true or false.'); const result = archiveProduct(id, archived, actor); scheduleSyncSoon(); return result }))
 
-  ipcMain.handle('menu:setSoldOut', (_event, token: unknown, id: unknown, isSoldOut: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); if (typeof isSoldOut !== 'boolean'); throw new Error('Sold-out flag must be true or false.'); const result = setProductSoldOut(id, isSoldOut, actor); scheduleSyncSoon(); return result }))
+  ipcMain.handle('menu:setSoldOut', (_event, token: unknown, id: unknown, isSoldOut: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.markSoldOut'); if (typeof isSoldOut !== 'boolean') throw new Error('Sold-out flag must be true or false.'); const result = setProductSoldOut(id, isSoldOut, actor); scheduleSyncSoon(); return result }))
 
   ipcMain.handle('menu:setPriceOverride', (_event, token: unknown, id: unknown, price: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); const result = setProductPriceOverride(id, price, actor); scheduleSyncSoon(); return result }))
 
@@ -257,7 +278,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sync:checkConnection', () => handleIpcAsync(async () => checkConnection()))
 
-  ipcMain.handle('customers:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const inputObj = typeof input === 'object' && input !== null ? input : {}; return createCustomer(inputObj, actor) }))
+  ipcMain.handle('customers:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const inputObj = (typeof input === 'object' && input !== null ? input : {}) as CreateCustomerInput; return createCustomer(inputObj, actor) }))
 
   ipcMain.handle('customers:list', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'customers.view'); return listCustomers() }))
 

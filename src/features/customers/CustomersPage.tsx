@@ -166,7 +166,7 @@ export function CustomersPage({ token, identity, onNavigate }: CustomersPageProp
             onClick={handleAddCustomer}
             aria-label="Add customer"
           >
-            <AppIcon name="add" size={16} /> Add
+            <AppIcon name="plus" size={16} /> Add
           </button>
         </div>
         <div className="customers-count">

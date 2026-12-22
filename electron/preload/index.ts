@@ -5,12 +5,22 @@ import type {
   CustomerRecord,
   DiningTableRecord,
   ReservationRecord,
+  TableOrderRecord,
   TablesSnapshot,
   UnmergeResult,
   ZoneRecord,
 } from '../services/tables-types'
 
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
+
+interface DeviceRecord {
+  id: number
+  name: string
+  status: 'pending' | 'active' | 'revoked'
+  pairedAt: string | null
+  lastSeenAt: string | null
+  createdAt: string
+}
 
 interface SyncStatus {
   enabled: boolean
@@ -84,6 +94,28 @@ contextBridge.exposeInMainWorld('electronAPI', {
       userId: number,
       isActive: boolean,
     ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> => ipcRenderer.invoke('auth:setUserActive', token, userId, isActive),
+    listPinUsers: (): Promise<IpcResult<Array<{ id: number; fullName: string; roles: string[]; hasPin: boolean }>>> =>
+      ipcRenderer.invoke('auth:listPinUsers'),
+    loginPin: (userId: number, pin: string): Promise<IpcResult<{ token: string; identity: AuthIdentity; mustChangePin: boolean }>> =>
+      ipcRenderer.invoke('auth:loginPin', userId, pin),
+    setPin: (token: string, userId: number, pin: string): Promise<IpcResult<{ userId: number; mustChangePin: boolean }>> =>
+      ipcRenderer.invoke('auth:setPin', token, userId, pin),
+    changePin: (token: string, currentPin: string, newPin: string): Promise<IpcResult<{ changed: boolean }>> =>
+      ipcRenderer.invoke('auth:changePin', token, currentPin, newPin),
+  },
+
+  devices: {
+    createPairingCode: (
+      token: string,
+      name: string,
+    ): Promise<IpcResult<{ deviceId: number; code: string; expiresAt: string }>> =>
+      ipcRenderer.invoke('devices:createPairingCode', token, name),
+    pair: (code: string): Promise<IpcResult<DeviceRecord>> =>
+      ipcRenderer.invoke('devices:pair', code),
+    list: (token: string): Promise<IpcResult<DeviceRecord[]>> =>
+      ipcRenderer.invoke('devices:list', token),
+    revoke: (token: string, id: number): Promise<IpcResult<DeviceRecord>> =>
+      ipcRenderer.invoke('devices:revoke', token, id),
   },
 
   rbac: {
@@ -253,7 +285,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteZone: (token: string, zoneId: number): Promise<IpcResult<{ deleted: boolean }>> =>
       ipcRenderer.invoke('tables:deleteZone', token, zoneId),
     archiveZone: (token: string, zoneId: number, archived: boolean): Promise<IpcResult<ZoneRecord>> =>
-      ipcRenderer.invoke('tables:archiveZone', token, zoneId),
+      ipcRenderer.invoke('tables:archiveZone', token, zoneId, archived),
     assignWaiter: (
       token: string,
       tableId: number,

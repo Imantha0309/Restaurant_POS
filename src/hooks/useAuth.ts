@@ -54,6 +54,41 @@ export function useAuth() {
     }
   }, [])
 
+  const loginPin = useCallback(async (userId: number, pin: string) => {
+    setError(null)
+    try {
+      const result = await getElectronApi().auth.loginPin(userId, pin)
+      const session = unwrap(result)
+      localStorage.setItem(TOKEN_KEY, session.token)
+      setToken(session.token)
+      setIdentity(session.identity)
+      return session
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Unable to sign in.'
+      setError(message)
+      throw new Error(message)
+    }
+  }, [])
+
+  const changePin = useCallback(
+    async (currentPin: string, newPin: string) => {
+      if (!token) throw new Error('Please sign in first.')
+      setError(null)
+      try {
+        unwrap(await getElectronApi().auth.changePin(token, currentPin, newPin))
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : 'Unable to change the PIN.'
+        setError(message)
+        throw new Error(message)
+      }
+    },
+    [token],
+  )
+
+  const listPinUsers = useCallback(async () => {
+    return unwrap(await getElectronApi().auth.listPinUsers())
+  }, [])
+
   const setupOwner = useCallback(
     async (input: { username: string; fullName: string; password: string }) => {
       setError(null)
@@ -82,5 +117,5 @@ export function useAuth() {
     setIdentity(null)
   }, [token])
 
-  return { token, identity, error, login, setupOwner, logout }
+  return { token, identity, error, login, loginPin, changePin, listPinUsers, setupOwner, logout }
 }

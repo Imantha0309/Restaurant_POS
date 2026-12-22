@@ -73,7 +73,7 @@ function connectTo(serverUrl, branchId = BRANCH_ID) {
   sqliteAdapter.execute(
     `UPDATE sync_connection
         SET server_url = ?, branch_id = ?, branch_code = ?, branch_name = ?,
-            connected_at = datetime('now'), updated_at = datetime('now')
+            enabled = 1, connected_at = datetime('now'), updated_at = datetime('now')
       WHERE id = 1`,
     [serverUrl, branchId, branchId.toUpperCase(), `Branch ${branchId}`],
   )
@@ -645,6 +645,56 @@ async function main() {
     }
   })
 
+  await test('7b. A cloud disable blocks the branch account at the next sync, not before', async () => {
+    openFresh('case7b')
+    const staffHash = auth.hashPassword('WaiterPass123!')
+    const staffUid = 'user-ho-waiter-1'
+    const userChange = (seq, isActive) => ({
+      seq,
+      kind: 'user',
+      uid: staffUid,
+      op: 'upsert',
+      data: {
+        uid: staffUid,
+        username: 'waiter1',
+        full_name: 'Head Office Waiter',
+        password_hash: staffHash.hash,
+        password_salt: staffHash.salt,
+        is_active: isActive,
+        origin: 'head_office',
+        origin_branch_uid: '',
+        role_keys_json: ['waiter'],
+      },
+    })
+    const server = await serve(
+      pullResolver([
+        { cursor: 1, changes: [userChange(1, true)] },
+        { cursor: 2, changes: [userChange(2, false)] },
+      ]),
+    )
+    try {
+      connectTo(server.url)
+      sqliteAdapter.execute('DELETE FROM sync_outbox')
+
+      // The head-office account arrives and can sign in offline.
+      await sync.pullPending()
+      const session = auth.login('waiter1', 'WaiterPass123!')
+      assert.ok(session.token)
+      assert.equal(queryOne('SELECT is_active FROM users WHERE uid = ?', [staffUid]).is_active, 1)
+
+      // The cloud disables it, but the branch has not synced: it still works.
+      assert.ok(auth.validateSession(session.token).userId)
+
+      // After the next pull the account is disabled and its session revoked.
+      await sync.pullPending()
+      assert.equal(queryOne('SELECT is_active FROM users WHERE uid = ?', [staffUid]).is_active, 0)
+      expectCode(() => auth.login('waiter1', 'WaiterPass123!'), 'UNAUTHORIZED')
+      expectCode(() => auth.validateSession(session.token), 'SESSION_EXPIRED')
+    } finally {
+      await server.close()
+    }
+  })
+
   // -------------------------------------------------------------------------
   // Server module checks (compiled on the fly because server/node_modules is
   // not installed in this environment).
@@ -663,7 +713,7 @@ async function main() {
       'routes/sync.ts',
       'routes/admin.ts',
     ]) {
-      const sourcePath = path.join(__dirname, '..', 'server', 'src', relative)
+      const sourcePath = path.join(__dirname, '..', '..', 'server', 'src', relative)
       const source = fs
         .readFileSync(sourcePath, 'utf8')
         .replace(/from '(\.[^']+)\.js'/g, "from '$1.ts'")

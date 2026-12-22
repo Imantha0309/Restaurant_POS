@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from '
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useFeatureFlags } from '../../hooks/useFeatureFlags'
+import { useIdleLock } from '../../hooks/useIdleLock'
 import { DashboardPage } from '../dashboard/DashboardPage'
 import { POSPage } from '../pos/POSPage'
 import { AppSidebar } from './components/AppSidebar'
@@ -69,7 +70,7 @@ const DEMO_PERMISSIONS = [
 ]
 
 export function AppShell() {
-  const { token, identity, error: authError, login, setupOwner, logout } = useAuth()
+  const { token, identity, error: authError, login, loginPin, changePin, listPinUsers, setupOwner, logout } = useAuth()
   const { isEnabled } = useFeatureFlags(token)
   const { settings, applySettings } = useAppSettings(token)
   const devices = useDeviceStatus(settings)
@@ -81,8 +82,14 @@ export function AppShell() {
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [mobileNav, setMobileNav] = useState(() => ({ key: locationKey, open: false }))
   const [signInOpen, setSignInOpen] = useState(false)
+  const [locked, setLocked] = useState(false)
 
   const demoMode = token === null || identity === null
+  const idleLockMinutes =
+    typeof settings['security.idleLockMinutes'] === 'number'
+      ? settings['security.idleLockMinutes']
+      : 5
+  useIdleLock(!demoMode && !locked && !signInOpen, idleLockMinutes, () => setLocked(true))
   const effectiveIsEnabled = useCallback(
     (key: string) => (demoMode ? true : isEnabled(key)),
     [demoMode, isEnabled],
@@ -256,12 +263,20 @@ export function AppShell() {
         </main>
       </div>
 
-      {signInOpen ? (
+      {signInOpen || locked ? (
         <SignInDialog
           error={authError}
+          locked={locked}
+          initialMethod={locked ? 'pin' : 'password'}
           onLogin={login}
+          onLoginPin={loginPin}
+          onChangePin={changePin}
+          onListPinUsers={listPinUsers}
           onSetup={setupOwner}
-          onClose={() => setSignInOpen(false)}
+          onClose={() => {
+            setSignInOpen(false)
+            setLocked(false)
+          }}
         />
       ) : null}
     </div>

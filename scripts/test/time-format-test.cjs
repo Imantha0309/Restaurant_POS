@@ -4,7 +4,7 @@ const path = require('node:path')
 
 // Node 24 strips TypeScript types, so the renderer helper loads directly with
 // no bundler or test framework. Its only import is a type-only one.
-const utils = require('../src/features/tables/utils.ts')
+const utils = require('../../src/features/tables/utils.ts')
 
 const results = []
 
@@ -70,7 +70,7 @@ test('5. Unreadable values are shown unchanged', () => {
 
 test('6. Customer history uses the shared parser', () => {
   const source = fs.readFileSync(
-    path.join(__dirname, '..', 'src/features/customers/CustomersPage.tsx'),
+    path.join(__dirname, '..', '..', 'src/features/customers/CustomersPage.tsx'),
     'utf8',
   )
   assert.match(source, /import \{ parseDbTime \} from '\.\.\/tables\/utils'/)

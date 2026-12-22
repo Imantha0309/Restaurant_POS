@@ -26,6 +26,9 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
   const [draft, setDraft] = useState(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [pinFor, setPinFor] = useState<PublicUser | null>(null)
+  const [pinDraft, setPinDraft] = useState('')
+  const [pinSaving, setPinSaving] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -79,6 +82,24 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
       setError(cause instanceof Error ? cause.message : 'Unable to update the user.')
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const savePin = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!pinFor) return
+    setPinSaving(true)
+    setError(null)
+    setNotice(null)
+    try {
+      unwrap(await getElectronApi().auth.setPin(token, pinFor.id, pinDraft))
+      setNotice(`Temporary PIN set for ${pinFor.fullName || pinFor.username}. They must change it at first sign-in.`)
+      setPinFor(null)
+      setPinDraft('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to set the PIN.')
+    } finally {
+      setPinSaving(false)
     }
   }
 
@@ -274,6 +295,19 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
                         >
                           {busyId === user.id ? 'Saving...' : user.isActive ? 'Deactivate' : 'Activate'}
                         </button>
+                        <button
+                          type="button"
+                          className="settings-btn settings-btn-ghost"
+                          disabled={!canEditStaff || user.origin === 'head_office'}
+                          onClick={() => {
+                            setPinFor(user)
+                            setPinDraft('')
+                            setError(null)
+                            setNotice(null)
+                          }}
+                        >
+                          Set PIN
+                        </button>
                       </td>
                     ) : null}
                   </tr>
@@ -281,6 +315,39 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
               </tbody>
             </table>
           </div>
+        ) : null}
+
+        {pinFor ? (
+          <form className="settings-form" onSubmit={(event) => void savePin(event)}>
+            <div className="settings-form-grid">
+              <label className="settings-field">
+                <span className="settings-field-label">
+                  Temporary PIN for {pinFor.fullName || pinFor.username}
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ''))}
+                  placeholder="4-6 digits"
+                />
+              </label>
+            </div>
+            <p className="settings-field-desc">The user must change this PIN at first sign-in.</p>
+            <div className="settings-form-actions">
+              <button
+                type="submit"
+                className="settings-btn settings-btn-primary"
+                disabled={pinSaving || pinDraft.length < 4}
+              >
+                {pinSaving ? 'Saving...' : 'Set PIN'}
+              </button>
+              <button type="button" className="settings-btn" onClick={() => setPinFor(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
         ) : null}
       </div>
     </section>

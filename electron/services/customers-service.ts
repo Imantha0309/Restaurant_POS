@@ -37,7 +37,7 @@ function normalizeEmail(value: string | null): string | null {
 export function createCustomer(
   input: CreateCustomerInput,
   actor: ActorContext,
-): Promise<{ ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string }> {
+): { ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string } {
   requireContextPermission(actor, 'customers.manage')
 
   const name = typeof input.name === 'string' ? input.name.trim() : ''
@@ -75,7 +75,7 @@ export function createCustomer(
   return ok(created!)
 }
 
-export function listCustomers(): Promise<{ ok: true; data: CustomerRecord[] } | { ok: false; error: string; code?: string }> {
+export function listCustomers(): { ok: true; data: CustomerRecord[] } | { ok: false; error: string; code?: string } {
   const customers = sqliteAdapter.query<CustomerRecord>(
     `SELECT id, name, phone, email, notes, created_at, updated_at, (SELECT COUNT(*) FROM table_orders WHERE customer_id = id) AS orderCount, (SELECT last_order_at FROM table_orders WHERE customer_id = id ORDER BY created_at DESC LIMIT 1) AS lastOrderAt FROM customers ORDER BY name`,
   )
@@ -83,7 +83,7 @@ export function listCustomers(): Promise<{ ok: true; data: CustomerRecord[] } | 
   return ok(customers)
 }
 
-export function getCustomer(customerId: number): Promise<{ ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string }> {
+export function getCustomer(customerId: number): { ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string } {
   const customer = sqliteAdapter.queryOne<CustomerRecord>(
     `SELECT id, name, phone, email, notes, created_at, updated_at, (SELECT COUNT(*) FROM table_orders WHERE customer_id = id) AS orderCount, (SELECT last_order_at FROM table_orders WHERE customer_id = id ORDER BY created_at DESC LIMIT 1) AS lastOrderAt FROM customers WHERE id = ?`,
     [customerId],
@@ -98,7 +98,7 @@ export function updateCustomer(
   id: number,
   input: Partial<CreateCustomerInput>,
   actor: ActorContext,
-): Promise<{ ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string }> {
+): { ok: true; data: CustomerRecord } | { ok: false; error: string; code?: string } {
   requireContextPermission(actor, 'customers.manage')
 
   const before = sqliteAdapter.queryOne<{ id: number; name: string; phone: string | null; email: string | null; notes: string | null }>(
@@ -168,7 +168,7 @@ export function updateCustomer(
 export function removeCustomer(
   id: number,
   actor: ActorContext,
-): Promise<{ ok: true; data: { deleted: boolean } } | { ok: false; error: string; code?: string }> {
+): { ok: true; data: { deleted: boolean } } | { ok: false; error: string; code?: string } {
   requireContextPermission(actor, 'customers.manage')
 
   const before = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM customers WHERE id = ?', [id])

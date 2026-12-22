@@ -21,6 +21,35 @@ const MAX_PASSWORD_LENGTH = 128
 const MAX_FULL_NAME_LENGTH = 120
 const LOGIN_FAILURE_LIMIT = 5
 const LOGIN_LOCKOUT_HOURS = 1
+const PIN_MIN_LENGTH = 4
+const PIN_MAX_LENGTH = 6
+const PIN_SESSION_DURATION_HOURS = 12
+
+/** Roles a branch manager may create and disable. The owner is not limited. */
+const MANAGER_MANAGEABLE_ROLES = new Set(['cashier', 'waiter', 'kitchen_staff'])
+
+function isOwnerLevel(actor: ActorContext): boolean {
+  return actor.roles.includes('owner') || actor.roles.includes('system_admin')
+}
+
+function validatePin(pin: unknown): string {
+  if (
+    typeof pin !== 'string' ||
+    pin.length < PIN_MIN_LENGTH ||
+    pin.length > PIN_MAX_LENGTH ||
+    !/^\d+$/.test(pin)
+  ) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      `PIN must be ${PIN_MIN_LENGTH} to ${PIN_MAX_LENGTH} digits.`,
+    )
+  }
+  return pin
+}
+
+function pinAttemptKey(userId: number): string {
+  return `pin:${userId}`
+}
 
 interface UserRow {
   id: number
@@ -29,6 +58,9 @@ interface UserRow {
   password_hash: string
   password_salt: string
   is_active: number
+  pin_hash?: string | null
+  pin_salt?: string | null
+  must_change_pin?: number
   origin?: string
   origin_branch_uid?: string
   rename_required?: number
@@ -57,6 +89,14 @@ export interface PublicUser {
   origin?: 'branch' | 'head_office'
   renameRequired?: boolean
   pendingUsername?: string | null
+}
+
+/** Minimal identity shown on the PIN sign-in screen. */
+export interface PinUser {
+  id: number
+  fullName: string
+  roles: string[]
+  hasPin: boolean
 }
 
 function toPublicUser(user: UserRow): PublicUser {
@@ -171,6 +211,17 @@ function identityFor(user: UserRow): AuthIdentity {
   }
 }
 
+function createSession(user: UserRow, durationHours: number): string {
+  const token = crypto.randomBytes(32).toString('hex')
+  const expiresAt = new Date(Date.now() + durationHours * 60 * 60 * 1000).toISOString()
+  sqliteAdapter.execute(
+    `INSERT INTO user_sessions (user_id, token_hash, expires_at)
+     VALUES (?, ?, ?)`,
+    [user.id, hashToken(token), expiresAt],
+  )
+  return token
+}
+
 export function setupOwner(input: {
   username: unknown
   fullName: unknown
@@ -251,13 +302,7 @@ export function login(username: unknown, password: unknown): {
     throw new AppError('UNAUTHORIZED', 'Invalid username or password.')
   }
 
-  const token = crypto.randomBytes(32).toString('hex')
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_HOURS * 60 * 60 * 1000).toISOString()
-  sqliteAdapter.execute(
-    `INSERT INTO user_sessions (user_id, token_hash, expires_at)
-     VALUES (?, ?, ?)`,
-    [user.id, hashToken(token), expiresAt],
-  )
+  const token = createSession(user, SESSION_DURATION_HOURS)
   clearFailedLogins(credentials.username)
   recordAudit({
     userId: user.id,
@@ -358,6 +403,15 @@ export function createUser(
       'A branch cannot create an owner or system administrator account.',
     )
   }
+  if (!isOwnerLevel(actor)) {
+    const disallowed = roleKeys.filter((key) => !MANAGER_MANAGEABLE_ROLES.has(key))
+    if (disallowed.length > 0) {
+      throw new AppError(
+        'FORBIDDEN',
+        'A branch manager can only create cashier, waiter or kitchen staff accounts.',
+      )
+    }
+  }
 
   const newUserId = sqliteAdapter.transaction(() => {
     const duplicate = sqliteAdapter.queryOne<{ id: number }>(
@@ -426,6 +480,15 @@ export function setUserActive(
       'Head office accounts cannot be changed at a branch. Contact head office.',
     )
   }
+  if (!isOwnerLevel(actor)) {
+    const targetRoles = getRolesForUser(before.id)
+    if (targetRoles.some((key) => !MANAGER_MANAGEABLE_ROLES.has(key))) {
+      throw new AppError(
+        'FORBIDDEN',
+        'A branch manager can only manage cashier, waiter or kitchen staff accounts.',
+      )
+    }
+  }
   sqliteAdapter.execute(
     `UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?`,
     [isActive ? 1 : 0, userId],
@@ -450,4 +513,154 @@ export function setUserActive(
     roles: getRolesForUser(before.id),
     isActive,
   }
+}
+
+/** Users that can sign in on the PIN screen. No secrets leave the main process. */
+export function listPinUsers(): PinUser[] {
+  const rows = sqliteAdapter.query<{ id: number; full_name: string; pin_hash: string | null }>(
+    'SELECT id, full_name, pin_hash FROM users WHERE is_active = 1 ORDER BY full_name',
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    fullName: row.full_name,
+    roles: getRolesForUser(row.id),
+    hasPin: Boolean(row.pin_hash),
+  }))
+}
+
+/**
+ * PIN sign-in for the POS. The user is chosen first, so one scrypt check is
+ * enough per attempt and the lockout counter is tied to that user.
+ */
+export function loginWithPin(
+  userIdInput: unknown,
+  pinInput: unknown,
+): { token: string; identity: AuthIdentity; mustChangePin: boolean } {
+  const userId = typeof userIdInput === 'number' ? userIdInput : Number(userIdInput)
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'Choose a user to sign in.')
+  }
+  const pin = validatePin(pinInput)
+  const attemptKey = pinAttemptKey(userId)
+  assertLoginAllowed(attemptKey)
+
+  const user = sqliteAdapter.queryOne<UserRow>(
+    'SELECT * FROM users WHERE id = ? AND is_active = 1',
+    [userId],
+  )
+  if (!user || !user.pin_hash || !user.pin_salt || !verifyPassword(pin, user.pin_salt, user.pin_hash)) {
+    registerFailedLogin(attemptKey)
+    recordAudit({
+      userId: user?.id ?? null,
+      action: 'login.failed',
+      module: 'auth',
+      recordRef: user ? `user:${user.id}` : null,
+      after: { method: 'pin' },
+    })
+    throw new AppError('UNAUTHORIZED', 'Invalid PIN.')
+  }
+
+  const token = createSession(user, PIN_SESSION_DURATION_HOURS)
+  clearFailedLogins(attemptKey)
+  recordAudit({
+    userId: user.id,
+    action: 'login.success',
+    module: 'auth',
+    recordRef: `user:${user.id}`,
+    after: { method: 'pin' },
+  })
+  return { token, identity: identityFor(user), mustChangePin: user.must_change_pin === 1 }
+}
+
+/** A manager or owner gives a user a temporary PIN; the user must change it. */
+export function setPin(
+  userIdInput: unknown,
+  pinInput: unknown,
+  actor: ActorContext,
+): { userId: number; mustChangePin: boolean } {
+  requireContextPermission(actor, 'users.manage')
+  assertPolicy('staff.manageLocal')
+  const userId = typeof userIdInput === 'number' ? userIdInput : Number(userIdInput)
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'A valid user id is required.')
+  }
+  const pin = validatePin(pinInput)
+  const target = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [userId])
+  if (!target) {
+    throw new AppError('NOT_FOUND', 'User was not found.')
+  }
+  if (target.origin === 'head_office') {
+    throw new AppError(
+      'FORBIDDEN',
+      'Head office accounts cannot be changed at a branch. Contact head office.',
+    )
+  }
+  if (!isOwnerLevel(actor)) {
+    const targetRoles = getRolesForUser(userId)
+    if (targetRoles.some((key) => !MANAGER_MANAGEABLE_ROLES.has(key))) {
+      throw new AppError(
+        'FORBIDDEN',
+        'A branch manager can only manage cashier, waiter or kitchen staff accounts.',
+      )
+    }
+  }
+
+  const { hash, salt } = hashPassword(pin)
+  sqliteAdapter.execute(
+    `UPDATE users
+        SET pin_hash = ?, pin_salt = ?, pin_updated_at = datetime('now'),
+            must_change_pin = 1, updated_at = datetime('now')
+      WHERE id = ?`,
+    [hash, salt, userId],
+  )
+  recordAudit({
+    userId: actor.userId,
+    action: 'user.pin_set',
+    module: 'users',
+    recordRef: `user:${userId}`,
+  })
+  return { userId, mustChangePin: true }
+}
+
+/** The signed-in user replaces their own PIN (first login or later). */
+export function changePin(
+  currentPinInput: unknown,
+  newPinInput: unknown,
+  actor: ActorContext,
+): { changed: boolean } {
+  const currentPin = validatePin(currentPinInput)
+  const newPin = validatePin(newPinInput)
+  if (currentPin === newPin) {
+    throw new AppError('VALIDATION_ERROR', 'The new PIN must be different from the current PIN.')
+  }
+  const user = sqliteAdapter.queryOne<UserRow>(
+    'SELECT * FROM users WHERE id = ? AND is_active = 1',
+    [actor.userId],
+  )
+  if (
+    !user ||
+    !user.pin_hash ||
+    !user.pin_salt ||
+    !verifyPassword(currentPin, user.pin_salt, user.pin_hash)
+  ) {
+    registerFailedLogin(pinAttemptKey(actor.userId))
+    throw new AppError('UNAUTHORIZED', 'The current PIN is incorrect.')
+  }
+
+  const { hash, salt } = hashPassword(newPin)
+  sqliteAdapter.execute(
+    `UPDATE users
+        SET pin_hash = ?, pin_salt = ?, pin_updated_at = datetime('now'),
+            must_change_pin = 0, updated_at = datetime('now')
+      WHERE id = ?`,
+    [hash, salt, actor.userId],
+  )
+  clearFailedLogins(pinAttemptKey(actor.userId))
+  recordAudit({
+    userId: actor.userId,
+    action: 'user.pin_changed',
+    module: 'users',
+    recordRef: `user:${actor.userId}`,
+  })
+  return { changed: true }
 }

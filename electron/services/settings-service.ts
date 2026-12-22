@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   'kds.endpointUrl': '',
   'printer.receiptName': '',
   'printer.receiptFooter': '',
+  'security.idleLockMinutes': 5,
 }
 
 const ALLOWED = new Set(Object.keys(DEFAULT_SETTINGS))
@@ -99,6 +100,14 @@ function validate(key: string, value: unknown): void {
     case 'billing.cashRounding':
       if (!['none', 'up', 'down', 'nearest'].includes(String(value))) {
         throw new AppError('VALIDATION_ERROR', 'Unknown cash rounding option.')
+      }
+      break
+    case 'security.idleLockMinutes':
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 120) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Idle lock must be a whole number of minutes between 1 and 120.',
+        )
       }
       break
     case 'restaurant.name':

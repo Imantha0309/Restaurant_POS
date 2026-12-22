@@ -16,6 +16,7 @@ import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 const USERS_KEY = 'mock_users'
 const SESSIONS_KEY = 'mock_sessions'
 const CUSTOMERS_KEY = 'mock_customers'
+const DEVICES_KEY = 'mock_devices'
 
 // ΓöÇΓöÇ Tiny types ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 interface StoredUser {
@@ -23,12 +24,48 @@ interface StoredUser {
   username: string
   fullName: string
   password: string
+  pin?: string
+  mustChangePin?: boolean
   roles: string[]
   permissions: string[]
   isActive: boolean
 }
 
 type SessionStore = Record<string, AuthIdentity>
+
+interface StoredDevice {
+  id: number
+  name: string
+  status: 'pending' | 'active' | 'revoked'
+  code?: string
+  expiresAt?: string
+  pairedAt?: string | null
+  lastSeenAt?: string | null
+  createdAt: string
+}
+
+function readDevices(): StoredDevice[] {
+  try {
+    return JSON.parse(localStorage.getItem(DEVICES_KEY) ?? '[]') as StoredDevice[]
+  } catch {
+    return []
+  }
+}
+
+function writeDevices(devices: StoredDevice[]): void {
+  localStorage.setItem(DEVICES_KEY, JSON.stringify(devices))
+}
+
+function toDeviceResult(device: StoredDevice) {
+  return {
+    id: device.id,
+    name: device.name,
+    status: device.status,
+    pairedAt: device.pairedAt ?? null,
+    lastSeenAt: device.lastSeenAt ?? null,
+    createdAt: device.createdAt,
+  }
+}
 
 // ΓöÇΓöÇ Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function readUsers(): StoredUser[] {
@@ -125,6 +162,24 @@ function readInventory(): StoredInventoryItem[] {
 
 function writeInventory(items: StoredInventoryItem[]): void {
   writeJson(INVENTORY_KEY, items)
+}
+
+function normalizeMockRecipe(value: unknown): MenuProduct['recipe'] {
+  if (!Array.isArray(value)) return []
+  const byId = new Map(readInventory().map((item) => [item.id, item]))
+  const seen = new Set<number>()
+  const lines: MenuProduct['recipe'] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    const inventoryItemId = Number(record.inventoryItemId)
+    const quantity = Number(record.quantity)
+    const item = byId.get(inventoryItemId)
+    if (!item || !Number.isFinite(quantity) || quantity <= 0 || seen.has(inventoryItemId)) continue
+    seen.add(inventoryItemId)
+    lines.push({ inventoryItemId, name: item.name, unit: item.unit, quantity })
+  }
+  return lines
 }
 
 interface StoredCustomer {
@@ -356,6 +411,9 @@ function initialMenuState(): MockMenuState {
       badge: p.badge ?? null,
       tags: p.tags,
       modifiers: p.modifiers,
+      station: 'kitchen',
+      taxGroup: 'standard',
+      recipe: [],
       isAvailable: true,
       isSoldOut: false,
       stockTracked: false,
@@ -514,6 +572,97 @@ export const browserMock: ElectronApi = {
       const updated = users.find((u) => u.id === userId)
       if (!updated) return fail('User not found.')
       return ok({ id: updated.id, username: updated.username, fullName: updated.fullName, roles: updated.roles, permissions: updated.permissions ?? [], isActive: updated.isActive })
+    },
+
+    async listPinUsers() {
+      return ok(
+        readUsers()
+          .filter((u) => u.isActive)
+          .map((u) => ({ id: u.id, fullName: u.fullName, roles: u.roles, hasPin: Boolean(u.pin) })),
+      )
+    },
+
+    async loginPin(userId, pin) {
+      const user = readUsers().find((u) => u.id === userId && u.isActive)
+      if (!user || !user.pin || user.pin !== pin) return fail('Invalid PIN.')
+      const identity: AuthIdentity = {
+        userId: user.id,
+        username: user.username,
+        fullName: user.fullName,
+        roles: user.roles,
+        permissions: user.permissions,
+      }
+      const token = makeToken()
+      const sessions = readSessions()
+      sessions[token] = identity
+      writeSessions(sessions)
+      return ok({ token, identity, mustChangePin: Boolean(user.mustChangePin) })
+    },
+
+    async setPin(_token, userId, pin) {
+      const users = readUsers()
+      if (!users.some((u) => u.id === userId)) return fail('User not found.')
+      writeUsers(users.map((u) => (u.id === userId ? { ...u, pin, mustChangePin: true } : u)))
+      return ok({ userId, mustChangePin: true })
+    },
+
+    async changePin(token, currentPin, newPin) {
+      const identity = readSessions()[token]
+      if (!identity) return fail('Session expired.')
+      const users = readUsers()
+      const user = users.find((u) => u.id === identity.userId)
+      if (!user || user.pin !== currentPin) return fail('The current PIN is incorrect.')
+      writeUsers(
+        users.map((u) => (u.id === user.id ? { ...u, pin: newPin, mustChangePin: false } : u)),
+      )
+      return ok({ changed: true })
+    },
+  },
+
+  devices: {
+    async createPairingCode(_token, name) {
+      const devices = readDevices()
+      const id = devices.reduce((max, device) => Math.max(max, device.id), 0) + 1
+      const code = String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')
+      const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString()
+      devices.push({
+        id,
+        name,
+        status: 'pending',
+        code,
+        expiresAt,
+        createdAt: new Date().toISOString(),
+      })
+      writeDevices(devices)
+      return ok({ deviceId: id, code, expiresAt })
+    },
+
+    async pair(code) {
+      const devices = readDevices()
+      const match = devices.find(
+        (device) =>
+          device.status === 'pending' &&
+          device.code === code &&
+          (device.expiresAt ?? '') > new Date().toISOString(),
+      )
+      if (!match) return fail('Invalid or expired pairing code.')
+      match.status = 'active'
+      match.pairedAt = new Date().toISOString()
+      writeDevices(devices)
+      return ok(toDeviceResult(match))
+    },
+
+    async list() {
+      return ok(readDevices().map(toDeviceResult))
+    },
+
+    async revoke(_token, id) {
+      const devices = readDevices()
+      const device = devices.find((item) => item.id === id)
+      if (!device) return fail('Device not found.')
+      device.status = 'revoked'
+      writeDevices(devices)
+      return ok(toDeviceResult(device))
     },
   },
 
@@ -1141,6 +1290,9 @@ export const browserMock: ElectronApi = {
         badge: typeof v.badge === 'string' && v.badge.trim() ? v.badge.trim() : null,
         tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => typeof t === 'string') : [],
         modifiers: Array.isArray(v.modifiers) ? v.modifiers.filter((t): t is string => typeof t === 'string') : [],
+        station: typeof v.station === 'string' && v.station.trim() ? v.station.trim() : 'kitchen',
+        taxGroup: typeof v.taxGroup === 'string' && v.taxGroup.trim() ? v.taxGroup.trim() : 'standard',
+        recipe: normalizeMockRecipe(v.recipe),
         isAvailable: v.isAvailable !== false,
         isSoldOut: false,
         stockTracked: false,
@@ -1164,6 +1316,9 @@ export const browserMock: ElectronApi = {
       if (typeof v.name === 'string' && v.name.trim()) product.name = v.name.trim()
       if (typeof v.code === 'string' && v.code.trim()) product.sku = product.code = v.code.trim()
       if (typeof v.description === 'string') product.description = v.description.trim()
+      if (typeof v.station === 'string' && v.station.trim()) product.station = v.station.trim()
+      if (typeof v.taxGroup === 'string' && v.taxGroup.trim()) product.taxGroup = v.taxGroup.trim()
+      if (v.recipe !== undefined) product.recipe = normalizeMockRecipe(v.recipe)
       if (Number.isFinite(Number(v.price)) && Number(v.price) > 0) product.price = product.basePrice = product.effectivePrice = Number(v.price)
       if (Number.isFinite(Number(v.costPrice))) product.costPrice = Number(v.costPrice)
       if (typeof v.categoryKey === 'string') {

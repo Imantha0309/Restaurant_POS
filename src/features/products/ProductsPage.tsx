@@ -11,7 +11,8 @@ import { FilterRail } from '../pos/components/FilterRail'
 import { MenuSearch } from '../pos/components/MenuSearch'
 import { ProductGrid } from '../pos/components/ProductGrid'
 import type { CategoryKey, CategoryOption } from '../pos/types'
-import type { MenuProduct } from '../../types/electron-api'
+import type { InventoryItemRecord, MenuProduct } from '../../types/electron-api'
+import { getElectronApi, unwrap } from '../../services/ipc'
 import { AddMenuItemDialog } from './AddMenuItemDialog'
 import './ProductsPage.css'
 
@@ -82,6 +83,22 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
   const [showScrollTop, setShowScrollTop] = useState(false)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [isScrollable, setIsScrollable] = useState(false)
+  const [inventoryItems, setInventoryItems] = useState<InventoryItemRecord[]>([])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const items = unwrap(await getElectronApi().inventory.list(token ?? ''))
+        if (active) setInventoryItems(items)
+      } catch {
+        // Recipe editing stays empty when stock cannot be read.
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [token])
 
   const canAddLocal = policyEnabled('menu.addLocalItems')
   const canEditLocal = policyEnabled('menu.editLocalItems')
@@ -247,7 +264,7 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
                           <span className="products-manage-item">
                             {product.image ? <img src={resolveMenuImage(product.image)} alt="" /> : (
                               <div className="products-manage-item-image-fallback">
-                                <AppIcon name="food" size={16} />
+                                <AppIcon name="menu" size={16} />
                               </div>
                             )}
                             <span className="products-manage-item-text">
@@ -328,7 +345,7 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
           ) : !loading ? (
             <div className="products-manage-empty" aria-label="No menu items to manage">
               <div className="products-manage-empty-icon">
-                <AppIcon name="archive" size={32} />
+                <AppIcon name="package" size={32} />
               </div>
               <strong>No menu items to manage</strong>
               <span>Add branch-local items to start managing your menu.</span>
@@ -378,6 +395,7 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
       <AddMenuItemDialog
         open={addOpen}
         categories={categories.filter((category) => !category.isArchived).map((category) => ({ key: category.key, name: category.name }))}
+        inventoryItems={inventoryItems.map((item) => ({ id: item.id, name: item.name, unit: item.unit }))}
         onClose={() => setAddOpen(false)}
         onAdd={addProduct}
       />

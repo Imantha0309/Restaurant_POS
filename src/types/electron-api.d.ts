@@ -30,6 +30,22 @@ export interface PublicUser {
   pendingUsername?: string | null
 }
 
+export interface PinUser {
+  id: number
+  fullName: string
+  roles: string[]
+  hasPin: boolean
+}
+
+export interface DeviceRecord {
+  id: number
+  name: string
+  status: 'pending' | 'active' | 'revoked'
+  pairedAt: string | null
+  lastSeenAt: string | null
+  createdAt: string
+}
+
 export interface MenuCategory {
   id: number
   uid: string | null
@@ -63,6 +79,9 @@ export interface MenuProduct {
   badge: string | null
   tags: string[]
   modifiers: string[]
+  station: string
+  taxGroup: string
+  recipe: Array<{ inventoryItemId: number; name: string; unit: string; quantity: number }>
   isAvailable: boolean
   isSoldOut: boolean
   stockTracked: boolean
@@ -282,6 +301,30 @@ export interface ElectronApi {
       userId: number,
       isActive: boolean,
     ): Promise<IpcResult<PublicUser>>
+    listPinUsers(): Promise<IpcResult<PinUser[]>>
+    loginPin(
+      userId: number,
+      pin: string,
+    ): Promise<IpcResult<{ token: string; identity: AuthIdentity; mustChangePin: boolean }>>
+    setPin(
+      token: string,
+      userId: number,
+      pin: string,
+    ): Promise<IpcResult<{ userId: number; mustChangePin: boolean }>>
+    changePin(
+      token: string,
+      currentPin: string,
+      newPin: string,
+    ): Promise<IpcResult<{ changed: boolean }>>
+  }
+  devices: {
+    createPairingCode(
+      token: string,
+      name: string,
+    ): Promise<IpcResult<{ deviceId: number; code: string; expiresAt: string }>>
+    pair(code: string): Promise<IpcResult<DeviceRecord>>
+    list(token: string): Promise<IpcResult<DeviceRecord[]>>
+    revoke(token: string, id: number): Promise<IpcResult<DeviceRecord>>
   }
   rbac: {
     listRoles(token: string): Promise<IpcResult<RoleInfo[]>>
