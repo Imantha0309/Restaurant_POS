@@ -52,7 +52,7 @@ export function useTablesData(token: string | null) {
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
-    const timer = window.setInterval(refresh, 15000)
+    const timer = window.setInterval(refresh, 2000)
     return () => {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)

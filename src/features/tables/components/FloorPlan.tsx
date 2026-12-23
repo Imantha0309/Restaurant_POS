@@ -23,6 +23,7 @@ import {
   STATUS_LABELS,
 } from '../utils'
 import { useMinuteTick } from '../hooks/useMinuteTick'
+import { FLOOR_STATUS_META, deriveFloorStatus, minutesSince } from '../tableStatus'
 import { ServiceStatusPill } from './StatusPill'
 
 export interface PositionDraft {
@@ -438,15 +439,23 @@ export function FloorPlan({
                   height: table.height,
                 }
                 const order = activeOrders.get(table.id)
+                const floorStatus = deriveFloorStatus({
+                  tableStatus: table.status,
+                  guests: table.guests,
+                  occupancyStartedAt: table.occupancyStartedAt,
+                  order: order ?? null,
+                })
+                const statusMeta = FLOOR_STATUS_META[floorStatus.key]
+                const statusMinutes = minutesSince(floorStatus.since)
                 return (
                   <div
                     key={table.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`Table ${table.number}, ${STATUS_LABELS[table.status]}, ${table.seats} seats`}
+                    aria-label={`Table ${table.number}, ${statusMeta.label}, ${table.seats} seats`}
                     aria-pressed={selectedId === table.id}
-                    title={`${table.number} · ${STATUS_LABELS[table.status]}${table.waiterName ? ` · ${table.waiterName}` : ''}`}
-                    className={`tables-table-node is-${table.status} is-${table.shape}${selectedId === table.id ? ' is-selected' : ''}${editMode ? ' is-editable' : ''}`}
+                    title={`${table.number} · ${statusMeta.label}${table.waiterName ? ` · ${table.waiterName}` : ''}`}
+                    className={`tables-table-node is-${table.status} is-${table.shape} is-tone-${statusMeta.tone}${selectedId === table.id ? ' is-selected' : ''}${editMode ? ' is-editable' : ''}`}
                     style={{
                       left: position.x,
                       top: position.y,
@@ -471,7 +480,14 @@ export function FloorPlan({
                     </span>
                     <span className="tables-table-top">
                       <strong>{table.number}</strong>
-                      <small>{table.seats} seats</small>
+                      <small className="tables-status-text">{statusMeta.label}</small>
+                      {table.guests > 0 || statusMinutes !== null ? (
+                        <small className="tables-status-meta">
+                          {table.guests > 0 ? `${table.guests}g` : ''}
+                          {table.guests > 0 && statusMinutes !== null ? ' · ' : ''}
+                          {statusMinutes !== null ? `${statusMinutes}m` : ''}
+                        </small>
+                      ) : null}
                       {order ? (
                         <span className="tables-order-flag" title={`Active order ${order.orderNo}`}>
                           <AppIcon name="activity" size={10} />

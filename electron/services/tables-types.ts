@@ -134,6 +134,7 @@ export interface TableOrderRecord {
   mergedIntoOrderId: number | null
   createdAt: string
   billPrintedAt: string | null
+  billRequestedAt: string | null
   completedAt: string | null
   lines: OrderLineRecord[]
 }

@@ -122,6 +122,7 @@ interface OrderRow {
   merged_into_order_id: number | null
   created_at: string
   bill_printed_at: string | null
+  bill_requested_at?: string | null
   completed_at: string | null
 }
 
@@ -444,6 +445,7 @@ function toOrder(row: OrderRow, lines: OrderLineRecord[]): TableOrderRecord {
     mergedIntoOrderId: row.merged_into_order_id,
     createdAt: row.created_at,
     billPrintedAt: row.bill_printed_at,
+    billRequestedAt: row.bill_requested_at ?? null,
     completedAt: row.completed_at,
     lines,
   }

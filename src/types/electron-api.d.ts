@@ -462,6 +462,7 @@ export interface ElectronApi {
       userId: number | null,
     ): Promise<IpcResult<{ zoneId: number; userId: number | null; tablesUpdated: number }>>
     setGuests(token: string, tableId: number, guests: number): Promise<IpcResult<DiningTableRecord>>
+    seatGuests(token: string, tableId: number, guests: number): Promise<IpcResult<DiningTableRecord>>
     reservations: {
       create(token: string, input: unknown): Promise<IpcResult<ReservationRecord>>
       update(token: string, input: unknown): Promise<IpcResult<ReservationRecord>>
@@ -494,6 +495,7 @@ export interface ElectronApi {
       ): Promise<IpcResult<TableOrderRecord>>
       setNote(token: string, orderId: number, note: string | null): Promise<IpcResult<TableOrderRecord>>
       settle(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
+      requestBill(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
       sendToKds(token: string, orderId: number): Promise<IpcResult<{ ticketId: number; orderNumber: string }>>
     }
     transfer(token: string, sourceTableId: number, destinationTableId: number): Promise<IpcResult<TableOrderRecord>>

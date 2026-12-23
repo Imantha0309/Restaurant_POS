@@ -16,7 +16,9 @@ import {
 import { FloorPlan, type PositionDraft } from './components/FloorPlan'
 import { ReservationsPanel } from './components/ReservationsPanel'
 import { TableDetails } from './components/TableDetails'
+import { WaiterTableSheet } from './components/WaiterTableSheet'
 import { useTablesData } from './hooks/useTablesData'
+import { FLOOR_STATUS_META, deriveFloorStatus } from './tableStatus'
 import * as api from './services/tablesApi'
 import type {
   DiningTableRecord,
@@ -32,6 +34,7 @@ import type {
 import { STATUS_LABELS } from './utils'
 import { PRODUCTS } from '../pos/data/sampleData'
 import './tables.css'
+import './waiter.css'
 
 interface TablesPageProps {
   token: string | null
@@ -86,6 +89,8 @@ export function TablesPage({
   const { snapshot, loading, busy, error, load, mutate, clearError } = useTablesData(token)
   const [zoneKey, setZoneKey] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [myTablesOnly, setMyTablesOnly] = useState(false)
   const [search, setSearch] = useState('')
   const [statusFilters, setStatusFilters] = useState<TableStatus[]>(() => {
     const status = initialStatus as TableStatus
@@ -142,6 +147,50 @@ export function TablesPage({
     }
     return map
   }, [snapshot?.orders])
+
+  const activeOrderFor = useCallback(
+    (tableId: number) => activeOrders.get(tableId) ?? null,
+    [activeOrders],
+  )
+
+  // One derived status per table (color is never the only signal).
+  const floorStatuses = useMemo(() => {
+    const map = new Map<number, ReturnType<typeof deriveFloorStatus>>()
+    for (const table of snapshot?.tables ?? []) {
+      map.set(
+        table.id,
+        deriveFloorStatus({
+          tableStatus: table.status,
+          guests: table.guests,
+          occupancyStartedAt: table.occupancyStartedAt,
+          order: activeOrderFor(table.id),
+        }),
+      )
+    }
+    return map
+  }, [snapshot?.tables, activeOrderFor])
+
+  const statusCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const status of floorStatuses.values()) {
+      counts.set(status.key, (counts.get(status.key) ?? 0) + 1)
+    }
+    return counts
+  }, [floorStatuses])
+
+  const myTableCount = useMemo(
+    () =>
+      identity
+        ? (snapshot?.tables ?? []).filter((table) => table.waiterUserId === identity.userId).length
+        : 0,
+    [snapshot?.tables, identity],
+  )
+
+  const floorTables = useMemo(() => {
+    const tables = snapshot?.tables ?? []
+    if (!myTablesOnly || !identity) return tables
+    return tables.filter((table) => table.waiterUserId === identity.userId)
+  }, [snapshot?.tables, myTablesOnly, identity])
 
   const requireWrite = useCallback(
     (permission: string, work: () => Promise<unknown>, success: string, close = true) => {
@@ -376,6 +425,15 @@ export function TablesPage({
           ) : null}
           <button
             type="button"
+            className={`tables-secondary-button${myTablesOnly ? ' is-active' : ''}`}
+            aria-pressed={myTablesOnly}
+            onClick={() => setMyTablesOnly((value) => !value)}
+            title="Show only tables assigned to me"
+          >
+            <AppIcon name="users" size={14} /> My tables{myTableCount > 0 ? ` (${myTableCount})` : ''}
+          </button>
+          <button
+            type="button"
             className="tables-icon-button"
             onClick={() => void load()}
             disabled={loading}
@@ -391,6 +449,16 @@ export function TablesPage({
           ) : null}
         </div>
       </header>
+
+      <div className="tables-status-strip" aria-label="Tables by status">
+        {Object.values(FLOOR_STATUS_META).map((meta) => (
+          <span key={meta.key} className={`tables-status-chip is-tone-${meta.tone}`}>
+            <span className="tables-status-dot" aria-hidden="true" />
+            {meta.label}
+            <strong>{statusCounts.get(meta.key) ?? 0}</strong>
+          </span>
+        ))}
+      </div>
 
       {!signedIn ? (
         <div className="tables-notice" role="status">
@@ -421,8 +489,9 @@ export function TablesPage({
         </div>
       ) : snapshot ? (
         <div
-          className={`tables-workspace${focusReservations ? ' is-reservations-focused' : ''}`}
+          className={`tables-workspace${focusReservations ? ' is-reservations-focused' : ''}${canManage ? '' : ' is-waiter'}`}
         >
+          {focusReservations || canManage ? (
           <ReservationsPanel
             reservations={snapshot.reservations}
             tables={snapshot.tables}
@@ -463,16 +532,20 @@ export function TablesPage({
               })
             }
           />
+          ) : null}
 
           <FloorPlan
             zones={snapshot.zones.filter((zone) => !zone.isArchived)}
-            tables={snapshot.tables}
+            tables={floorTables}
             orders={snapshot.orders}
             reservations={snapshot.reservations}
             activeZoneKey={activeZoneKey}
             onZoneChange={setZoneKey}
             selectedId={effectiveSelectedId}
-            onSelect={setSelectedId}
+            onSelect={(id) => {
+              setSelectedId(id)
+              setSheetOpen(id !== null)
+            }}
             search={search}
             onSearchChange={setSearch}
             statusFilters={statusFilters}
@@ -509,6 +582,7 @@ export function TablesPage({
             onSaveLayout={saveLayout}
           />
 
+          {canManage ? (
           <TableDetails
             table={selectedTable}
             orders={snapshot.orders}
@@ -589,6 +663,19 @@ export function TablesPage({
               })
             }
           />
+          ) : null}
+
+          {!canManage && sheetOpen && selectedTable ? (
+            <WaiterTableSheet
+              token={token ?? ''}
+              table={selectedTable}
+              order={activeOrderFor(selectedTable.id)}
+              status={floorStatuses.get(selectedTable.id) ?? null}
+              canOperate={canOperate}
+              onClose={() => setSheetOpen(false)}
+              onChanged={() => void load()}
+            />
+          ) : null}
         </div>
       ) : (
         <div className="tables-empty">

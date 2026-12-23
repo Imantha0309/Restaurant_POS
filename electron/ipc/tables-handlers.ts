@@ -20,6 +20,7 @@ import {
   printOrderBill,
   removeOrderLine,
   reopenOrder,
+  requestOrderBill,
   sendOrderToKitchen,
   sendPosOrderToKitchen,
   setOrderLineKitchenStatus,
@@ -41,6 +42,7 @@ import {
   getTablesPreview,
   getTablesSnapshot,
   saveTableLayout,
+  seatGuests,
   setTableGuests,
   setTableStatus,
   updateTable,
@@ -95,6 +97,9 @@ export function registerTablesIpcHandlers(): void {
   ) => handleIpc(() => assignZoneWaiter(token, zoneId, userId)))
   ipcMain.handle('tables:setGuests', (_event, token: unknown, tableId: unknown, guests: unknown) =>
     handleIpc(() => setTableGuests(token, tableId, guests)),
+  )
+  ipcMain.handle('tables:seatGuests', (_event, token: unknown, tableId: unknown, guests: unknown) =>
+    handleIpc(() => seatGuests(token, tableId, guests)),
   )
 
   ipcMain.handle('reservations:list', (_event, token: unknown) =>
@@ -197,6 +202,9 @@ export function registerTablesIpcHandlers(): void {
   ) => handleIpc(() => splitBill(token, orderId, splits)))
   ipcMain.handle('tableOrders:printBill', (_event, token: unknown, orderId: unknown) =>
     handleIpc(() => printOrderBill(token, orderId)),
+  )
+  ipcMain.handle('tableOrders:requestBill', (_event, token: unknown, orderId: unknown) =>
+    handleIpc(() => requestOrderBill(token, orderId)),
   )
   ipcMain.handle('tables:unmerge', (_event, token: unknown, mergeId: unknown) =>
     handleIpc(() => unmergeTables(token, mergeId)),

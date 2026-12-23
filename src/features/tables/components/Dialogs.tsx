@@ -459,7 +459,7 @@ export function TableSelectionDialog({
           <select value={tableId} onChange={(event) => setTableId(Number(event.target.value))}>
             {candidates.map((table) => (
               <option key={table.id} value={table.id}>
-                {table.number} Â· {table.zoneName} Â· {table.seats} seats
+                {table.number} · {table.zoneName} · {table.seats} seats
               </option>
             ))}
           </select>

@@ -413,6 +413,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       guests: number,
     ): Promise<IpcResult<DiningTableRecord>> =>
       ipcRenderer.invoke('tables:setGuests', token, tableId, guests),
+    seatGuests: (
+      token: string,
+      tableId: number,
+      guests: number,
+    ): Promise<IpcResult<DiningTableRecord>> =>
+      ipcRenderer.invoke('tables:seatGuests', token, tableId, guests),
 
     reservations: {
       create: (token: string, input: unknown): Promise<IpcResult<ReservationRecord>> =>
@@ -480,6 +486,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('tableOrders:setNote', token, orderId, note),
       settle: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:settle', token, orderId),
+      requestBill: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:requestBill', token, orderId),
       sendToKds: (token: string, orderId: number): Promise<IpcResult<{ ticketId: number; orderNumber: string }>> =>
         ipcRenderer.invoke('kds:sendOrder', token, { orderId }),
     },

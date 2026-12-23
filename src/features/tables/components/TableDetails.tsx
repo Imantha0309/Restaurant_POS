@@ -172,8 +172,8 @@ export function TableDetails({
             {serviceStatus ? <ServiceStatusPill status={serviceStatus} compact /> : null}
           </h2>
           <span>
-            {table.zoneName} Â· {table.seats} seats
-            {table.waiterName ? ` Â· ${table.waiterName}` : ' Â· Unassigned waiter'}
+            {table.zoneName} · {table.seats} seats
+            {table.waiterName ? ` · ${table.waiterName}` : ' · Unassigned waiter'}
           </span>
         </div>
         <button
@@ -399,7 +399,7 @@ export function TableDetails({
                   </div>
                   <div>
                     <span>Discount</span>
-                    <span>âˆ’ {formatCurrency(recentOrder.discountAmount)}</span>
+                    <span>− {formatCurrency(recentOrder.discountAmount)}</span>
                   </div>
                   <div className="is-grand">
                     <span>Grand total</span>
@@ -575,12 +575,12 @@ export function TableDetails({
               </div>
               <div>
                 <span>Guest</span>
-                <strong>{tableReservation?.customerName ?? 'â€”'}</strong>
+                <strong>{tableReservation?.customerName ?? '—'}</strong>
               </div>
               <div>
                 <span>Seated</span>
                 <strong>
-                  {timersEnabled ? formatElapsed(table.occupancyStartedAt) : table.occupancyStartedAt ? formatTime(table.occupancyStartedAt) : 'â€”'}
+                  {timersEnabled ? formatElapsed(table.occupancyStartedAt) : table.occupancyStartedAt ? formatTime(table.occupancyStartedAt) : '—'}
                 </strong>
               </div>
               <div>
@@ -590,7 +590,7 @@ export function TableDetails({
                     ? formatElapsed(table.lastOrderAt)
                     : table.lastOrderAt
                       ? formatTime(table.lastOrderAt)
-                      : 'â€”'}
+                      : '—'}
                 </strong>
               </div>
               {minChargeEnabled ? (
@@ -623,7 +623,7 @@ export function TableDetails({
                     {staff.map((member) => (
                       <option key={member.id} value={member.id}>
                         {member.fullName}
-                        {member.roles.length > 0 ? ` Â· ${member.roles.join(', ')}` : ''}
+                        {member.roles.length > 0 ? ` · ${member.roles.join(', ')}` : ''}
                       </option>
                     ))}
                   </select>
@@ -660,7 +660,7 @@ export function TableDetails({
             {activeMerge ? (
               <div className="tables-detail-control">
                 <span>
-                  Merged group {activeMerge.mergeNo} Â· {activeMerge.tableIds.length} tables
+                  Merged group {activeMerge.mergeNo} · {activeMerge.tableIds.length} tables
                 </span>
                 <button
                   type="button"
@@ -714,17 +714,17 @@ export function TableDetails({
 
       <div className="tables-print-receipt" aria-hidden="true">
         <h1>LankaServe RMS</h1>
-        <p>Table {table.number} Â· {table.zoneName}</p>
+        <p>Table {table.number} · {table.zoneName}</p>
         {recentOrder ? (
           <>
             <p>
-              Order {recentOrder.orderNo} Â· {formatDateTime(recentOrder.createdAt)}
+              Order {recentOrder.orderNo} · {formatDateTime(recentOrder.createdAt)}
             </p>
             <p>{recentOrder.customerName ?? 'Walk-in guest'}</p>
             <hr />
             {recentOrder.lines.map((line) => (
               <p key={line.id}>
-                {line.quantity} Ã— {line.name} â€” {formatCurrency(lineTotal(line))}
+                {line.quantity} × {line.name} — {formatCurrency(lineTotal(line))}
               </p>
             ))}
             <hr />

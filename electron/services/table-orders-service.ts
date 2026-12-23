@@ -33,6 +33,7 @@ interface OrderRow {
   payment_status: string
   is_split: number
   merged_into_order_id: number | null
+  bill_requested_at?: string | null
 }
 
 interface LineRow {
@@ -383,7 +384,7 @@ export function reopenOrder(token: unknown, orderIdValue: unknown): TableOrderRe
     }
     sqliteAdapter.execute(
       `UPDATE table_orders
-          SET status = 'new', payment_status = 'unpaid', bill_printed_at = NULL,
+          SET status = 'new', payment_status = 'unpaid', bill_printed_at = NULL, bill_requested_at = NULL,
               completed_at = NULL, updated_at = datetime('now')
         WHERE id = ?`,
       [orderId],
@@ -1140,6 +1141,38 @@ export function setOrderNote(token: unknown, orderIdValue: unknown, noteValue: u
       note,
       orderId,
     ])
+    return getOrderRecord(orderId)!
+  })
+}
+
+/**
+ * Waiter asks for the bill: a separate marker from printing it. The cashier
+ * can then settle it.
+ */
+export function requestOrderBill(token: unknown, orderIdValue: unknown): TableOrderRecord {
+  const actor = requireTablesActor(token, 'tables.operate')
+  const orderId = integer(orderIdValue, 'Order id')
+  return sqliteAdapter.transaction(() => {
+    const order = assertActiveOrder(getRawOrder(orderId))
+    if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
+    if (order.bill_requested_at) return getOrderRecord(orderId)!
+    sqliteAdapter.execute(
+      `UPDATE table_orders
+          SET bill_requested_at = datetime('now'), updated_at = datetime('now')
+        WHERE id = ?`,
+      [orderId],
+    )
+    if (order.table_id !== null) {
+      recordTableActivity(
+        order.table_id,
+        'bill_requested',
+        null,
+        null,
+        { orderNo: order.order_no },
+        actor,
+        orderId,
+      )
+    }
     return getOrderRecord(orderId)!
   })
 }

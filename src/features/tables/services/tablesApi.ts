@@ -87,6 +87,14 @@ export async function setTableGuests(
   return unwrap(await api().setGuests(token, tableId, guests))
 }
 
+export async function seatGuests(
+  token: string,
+  tableId: number,
+  guests: number,
+): Promise<DiningTableRecord> {
+  return unwrap(await api().seatGuests(token, tableId, guests))
+}
+
 export async function createReservation(
   token: string,
   input: ReservationFormInput,
@@ -200,10 +208,32 @@ export async function sendOrderToKds(
   return unwrap(await api().orders.sendToKds(token, orderId))
 }
 
+export async function sendOrderToKitchen(
+  token: string,
+  orderId: number,
+): Promise<TableOrderRecord> {
+  return unwrap(await api().orders.sendToKitchen(token, orderId))
+}
+
+export async function setOrderLineKitchenStatus(
+  token: string,
+  orderId: number,
+  lineId: number,
+  status: 'preparing' | 'ready' | 'served',
+): Promise<TableOrderRecord> {
+  return unwrap(await api().orders.setLineStatus(token, orderId, lineId, status))
+}
+
 export async function addOrderLine(
   token: string,
   orderId: number,
-  line: { name: string; unitPrice: number; quantity: number; modifier: string | null },
+  line: {
+    name: string
+    unitPrice: number
+    quantity: number
+    modifier: string | null
+    station?: string
+  },
 ): Promise<TableOrderRecord> {
   return unwrap(await api().orders.addLine(token, orderId, line))
 }
@@ -235,6 +265,10 @@ export async function setOrderNote(
 
 export async function settleOrder(token: string, orderId: number): Promise<TableOrderRecord> {
   return unwrap(await api().orders.settle(token, orderId))
+}
+
+export async function requestOrderBill(token: string, orderId: number): Promise<TableOrderRecord> {
+  return unwrap(await api().orders.requestBill(token, orderId))
 }
 
 export async function unmergeTables(
