@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 LankaServe RMS: an offline-first restaurant POS for Sri Lankan restaurants (React 19 + Vite, Electron, SQLite via better-sqlite3).
 
 @RULES.md
-
+##pasta
 ## Commands
 
 ```bash
