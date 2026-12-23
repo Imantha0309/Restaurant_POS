@@ -7,7 +7,11 @@ const dbModule = require('../../dist-electron/database/index.js')
 const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
 const auth = require('../../dist-electron/services/auth-service.js')
 const devices = require('../../dist-electron/services/device-service.js')
+const kitchen = require('../../dist-electron/services/kitchen-service.js')
+const operations = require('../../dist-electron/services/operations-service.js')
 const products = require('../../dist-electron/services/products-service.js')
+const tableOrders = require('../../dist-electron/services/table-orders-service.js')
+const rbac = require('../../dist-electron/services/rbac-service.js')
 
 const results = []
 
@@ -227,7 +231,137 @@ function main() {
     assert.equal(revoked.status, 'revoked')
   })
 
-  // Keep the created accounts referenced so lint does not flag unused variables.
+  test('13. Managers can only assign cashier/waiter/kitchen roles', () => {
+    assert.deepEqual(
+      rbac.listAssignableRoles(managerIdentity).map((role) => role.key).sort(),
+      ['cashier', 'kitchen_staff', 'waiter'],
+    )
+    const ownerRoles = rbac.listAssignableRoles(ownerActor).map((role) => role.key)
+    assert.ok(ownerRoles.includes('branch_manager'), 'the owner can create managers')
+    assert.equal(ownerRoles.includes('owner'), false, 'the owner role is never assignable')
+    assert.equal(ownerRoles.includes('system_admin'), false)
+    expectCode(() => rbac.listAssignableRoles(cashierIdentity), 'FORBIDDEN')
+  })
+
+  test('14. Kitchen staff reach the board but cannot manage the menu', () => {
+    assert.ok(Array.isArray(kitchen.getKitchenBoard(kitchenIdentity)))
+    expectCode(() => kitchen.getKitchenBoard(cashierIdentity), 'FORBIDDEN')
+    expectCode(
+      () =>
+        products.createProduct(
+          { name: 'Kitchen Item', code: 'K-1', price: 5, image: '', categoryKey: 'hot-dishes' },
+          kitchenIdentity,
+        ),
+      'FORBIDDEN',
+    )
+  })
+
+  test('15. The live operations snapshot is manager-level', () => {
+    const snapshot = operations.getOperationsSnapshot(managerIdentity)
+    assert.equal(typeof snapshot.openOrders, 'number')
+    assert.equal(typeof snapshot.occupiedTables, 'number')
+    assert.equal(typeof snapshot.todaySalesCents, 'number')
+    assert.ok(Array.isArray(snapshot.lowStock))
+    assert.ok(snapshot.sync, 'sync health is included')
+    expectCode(() => operations.getOperationsSnapshot(cashierIdentity), 'FORBIDDEN')
+  })
+
+  test('18. Each role is limited to its own actions', () => {
+    const waiterToken = auth.login('access_waiter', 'StaffPass123!').token
+    const cashierToken = auth.login('access_cashier', 'StaffPass123!').token
+    const kitchenToken = auth.login('access_kitchen', 'StaffPass123!').token
+
+    // Paying needs payments.take: the waiter is refused before any lookup...
+    expectCode(() => tableOrders.settleOrder(waiterToken, 999999), 'FORBIDDEN')
+    // ...the cashier passes the permission check and then fails on the missing order.
+    expectCode(() => tableOrders.settleOrder(cashierToken, 999999), 'NOT_FOUND')
+
+    // Kitchen staff cannot open table orders.
+    expectCode(
+      () => tableOrders.openTableOrder(kitchenToken, { tableId: 1, guests: 2 }),
+      'FORBIDDEN',
+    )
+
+    assert.equal(
+      sqliteAdapter.queryOne(
+        `SELECT COUNT(*) AS count FROM role_permissions rp
+           JOIN roles r ON r.id = rp.role_id
+           JOIN permissions p ON p.id = rp.permission_id
+          WHERE r.key = 'kitchen_staff' AND p.key = 'dashboard.view'`,
+      ).count,
+      0,
+      'the kitchen role no longer reaches the dashboard',
+    )
+  })
+
+  test('16. Email sign-in, unique email, and the last owner is protected', () => {
+    const user = auth.createUser(
+      {
+        username: 'email_user',
+        fullName: 'Email User',
+        email: 'Staff@Example.com',
+        password: 'StaffPass123!',
+        roleKeys: ['waiter'],
+      },
+      ownerActor,
+    )
+    assert.equal(user.email, 'staff@example.com', 'email is stored lowercase')
+    assert.equal(auth.login('staff@example.com', 'StaffPass123!').identity.userId, user.id)
+    expectCode(
+      () =>
+        auth.createUser(
+          {
+            username: 'email_dup',
+            fullName: 'Duplicate Email',
+            email: 'staff@example.com',
+            password: 'StaffPass123!',
+            roleKeys: ['waiter'],
+          },
+          ownerActor,
+        ),
+      'VALIDATION_ERROR',
+    )
+    expectCode(
+      () =>
+        auth.createUser(
+          {
+            username: 'email_bad',
+            fullName: 'Bad Email',
+            email: 'not-an-email',
+            password: 'StaffPass123!',
+            roleKeys: ['waiter'],
+          },
+          ownerActor,
+        ),
+      'VALIDATION_ERROR',
+    )
+    expectCode(() => auth.setUserActive(owner.userId, false, ownerActor), 'FORBIDDEN')
+  })
+
+  test('17. Five wrong PINs lock for five minutes and a manager can unlock', () => {
+    const target = auth.createUser(
+      { username: 'lock_target', fullName: 'Lock Target', password: 'StaffPass123!', roleKeys: ['cashier'] },
+      ownerActor,
+    )
+    auth.setPin(target.id, '1357', ownerActor)
+    sqliteAdapter.execute('UPDATE users SET must_change_pin = 0 WHERE id = ?', [target.id])
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expectCode(() => auth.loginWithPin(target.id, '0000'), 'UNAUTHORIZED')
+    }
+    expectCode(() => auth.loginWithPin(target.id, '1357'), 'RATE_LIMITED')
+
+    const lockedUntil = sqliteAdapter.queryOne(
+      "SELECT locked_until FROM login_attempts WHERE username = ?",
+      [`pin:${target.id}`],
+    ).locked_until
+    const minutesLeft = (Date.parse(lockedUntil) - Date.now()) / 60_000
+    assert.ok(minutesLeft > 4 && minutesLeft <= 5, `lock lasts 5 minutes (${minutesLeft.toFixed(1)})`)
+
+    auth.setPin(manager.id, '2468', ownerActor)
+    expectCode(() => auth.unlockUser(target.id, manager.id, '0000'), 'UNAUTHORIZED')
+    assert.equal(auth.unlockUser(target.id, manager.id, '2468').unlocked, true)
+    assert.ok(auth.loginWithPin(target.id, '1357').token, 'the account works again')
+  })
   void cashier
   void manager
 

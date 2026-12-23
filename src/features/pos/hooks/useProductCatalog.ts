@@ -23,6 +23,13 @@ export interface NewMenuItemInput {
   station?: string
   taxGroup?: string
   recipe?: Array<{ inventoryItemId: number; quantity: number }>
+  sizes?: Array<{ name: string; priceDelta: number }>
+  optionGroups?: Array<{
+    name: string
+    minSelect: number
+    maxSelect: number
+    choices: Array<{ name: string; priceDelta: number }>
+  }>
   isAvailable?: boolean
 }
 
@@ -43,6 +50,23 @@ function toCatalogProduct(product: MenuProduct): Product {
     categories: [category],
     tags: product.tags,
     modifiers: product.modifiers,
+    sizes: product.variants.map((variant) => ({
+      id: variant.id,
+      name: variant.name,
+      priceDelta: variant.priceDelta,
+    })),
+    optionGroups: product.optionGroups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      minSelect: group.minSelect,
+      maxSelect: group.maxSelect,
+      choices: group.choices.map((choice) => ({
+        id: choice.id,
+        name: choice.name,
+        priceDelta: choice.priceDelta,
+      })),
+    })),
+    isSoldOut: product.isSoldOut,
   }
 }
 
@@ -101,16 +125,21 @@ export function useProductCatalog(token: string | null = null) {
     } catch {
       // Older preload without the event subscription.
     }
+    // Availability changes (sold out) may happen on another screen or device.
+    const timer = window.setInterval(() => {
+      void refresh()
+    }, 5000)
     return () => {
       active = false
       off?.()
+      window.clearInterval(timer)
     }
   }, [token, refresh])
 
   const products = useMemo(
     () =>
       menuProducts
-        .filter((product) => !product.isArchived && product.isAvailable && !product.isSoldOut)
+        .filter((product) => !product.isArchived && product.isAvailable)
         .map(toCatalogProduct),
     [menuProducts],
   )
@@ -146,6 +175,8 @@ export function useProductCatalog(token: string | null = null) {
           station: input.station ?? 'kitchen',
           taxGroup: input.taxGroup ?? 'standard',
           recipe: input.recipe ?? [],
+          variants: input.sizes ?? [],
+          optionGroups: input.optionGroups ?? [],
           isAvailable: input.isAvailable ?? true,
         }),
       )

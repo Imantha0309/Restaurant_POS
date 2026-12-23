@@ -14,11 +14,15 @@ import {
 import {
   addOrderLine,
   advanceOrderStatus,
+  cancelOrderLine,
   mergeTables,
   openTableOrder,
   printOrderBill,
   removeOrderLine,
   reopenOrder,
+  sendOrderToKitchen,
+  sendPosOrderToKitchen,
+  setOrderLineKitchenStatus,
   setOrderNote,
   settleOrder,
   splitBill,
@@ -129,7 +133,8 @@ export function registerTablesIpcHandlers(): void {
     token: unknown,
     orderId: unknown,
     status: unknown,
-  ) => handleIpc(() => advanceOrderStatus(token, orderId, status)))
+    reason: unknown,
+  ) => handleIpc(() => advanceOrderStatus(token, orderId, status, reason)))
   ipcMain.handle('tableOrders:reopen', (_event, token: unknown, orderId: unknown) =>
     handleIpc(() => reopenOrder(token, orderId)),
   )
@@ -147,6 +152,22 @@ export function registerTablesIpcHandlers(): void {
     'tableOrders:removeLine',
     (_event, token: unknown, orderId: unknown, lineId: unknown) =>
       handleIpc(() => removeOrderLine(token, orderId, lineId)),
+  )
+  ipcMain.handle('tableOrders:sendToKitchen', (_event, token: unknown, orderId: unknown) =>
+    handleIpc(() => sendOrderToKitchen(token, orderId)),
+  )
+  ipcMain.handle('tableOrders:sendFromPos', (_event, token: unknown, input: unknown) =>
+    handleIpc(() => sendPosOrderToKitchen(token, input)),
+  )
+  ipcMain.handle(
+    'tableOrders:setLineStatus',
+    (_event, token: unknown, orderId: unknown, lineId: unknown, status: unknown) =>
+      handleIpc(() => setOrderLineKitchenStatus(token, orderId, lineId, status)),
+  )
+  ipcMain.handle(
+    'tableOrders:cancelLine',
+    (_event, token: unknown, orderId: unknown, lineId: unknown, reason: unknown) =>
+      handleIpc(() => cancelOrderLine(token, orderId, lineId, reason)),
   )
   ipcMain.handle(
     'tableOrders:setNote',

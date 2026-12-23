@@ -44,7 +44,7 @@ export function POSStatusBar({ sessionId, terminalId, bufferCount, kds, printer 
       </span>
       <span className="status-bar-spacer" />
       <span className="status-bar-shortcuts">
-        <kbd>F1</kbd> Dine-In <kbd>F2</kbd> Takeaway <kbd>F4</kbd> Express <kbd>F8</kbd> Fish Roll <kbd>Ctrl K</kbd> Search
+        <kbd>F1</kbd> Dine-In <kbd>F2</kbd> Takeaway <kbd>F4</kbd> Express <kbd>F8</kbd> Fish Roll
       </span>
     </footer>
   )

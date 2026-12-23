@@ -14,11 +14,15 @@ import {
   setPin,
   setUserActive,
   setupOwner,
+  unlockUser,
   validateSession,
 } from '../services/auth-service'
 import { listBackups, createBackup, restoreBackup } from '../services/backup-service'
 import { createPairingCode, listDevices, pairDevice, revokeDevice } from '../services/device-service'
 import { handleIpc, handleIpcAsync } from '../services/error-handling'
+import { advanceKitchenTicket, getKitchenBoard } from '../services/kitchen-service'
+import { getOperationsSnapshot } from '../services/operations-service'
+import { createRefund, listRefunds } from '../services/refund-service'
 import {
   applyPreset,
   listFeatures,
@@ -27,8 +31,8 @@ import {
 } from '../services/feature-service'
 import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
-import { assignRoleToUser, listPermissions, listRoles } from '../services/rbac-service'
-import { createPosSale } from '../services/pos-sales-service'
+import { assignRoleToUser, listAssignableRoles, listPermissions, listRoles } from '../services/rbac-service'
+import { createPosSale, getPosSale, listPosSales } from '../services/pos-sales-service'
 import {
   archiveCategory,
   archiveProduct,
@@ -104,7 +108,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('auth:listUsers', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'users.view'); return listUsers() }))
 
-  ipcMain.handle('auth:createUser', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid user details.') }; const value = input as Record<string, unknown>; return createUser({ username: value.username, fullName: value.fullName, password: value.password, roleKeys: value.roleKeys }, actor) }))
+  ipcMain.handle('auth:createUser', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid user details.') }; const value = input as Record<string, unknown>; return createUser({ username: value.username, fullName: value.fullName, email: value.email, password: value.password, roleKeys: value.roleKeys }, actor) }))
 
   ipcMain.handle('auth:setUserActive', (_event, token: unknown, userId: unknown, isActive: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof userId !== 'number' || typeof isActive !== 'boolean') { throw new Error('Invalid user update request.') }; return setUserActive(userId, isActive, actor) }))
 
@@ -116,6 +120,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('auth:changePin', (_event, token: unknown, currentPin: unknown, newPin: unknown) => handleIpc(() => { const actor = validateSession(token); return changePin(currentPin, newPin, actor) }))
 
+  ipcMain.handle('auth:unlockUser', (_event, targetUserId: unknown, managerUserId: unknown, managerPin: unknown) => handleIpc(() => unlockUser(targetUserId, managerUserId, managerPin)))
+
   ipcMain.handle('devices:createPairingCode', (_event, token: unknown, name: unknown) => handleIpc(() => { const actor = requirePermission(token, 'devices.manage'); return createPairingCode(name, actor) }))
 
   ipcMain.handle('devices:pair', (_event, code: unknown) => handleIpc(() => pairDevice(code)))
@@ -124,7 +130,15 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('devices:revoke', (_event, token: unknown, id: unknown) => handleIpc(() => { const actor = requirePermission(token, 'devices.manage'); return revokeDevice(id, actor) }))
 
+  ipcMain.handle('kitchen:board', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'kitchen.view'); return getKitchenBoard(actor) }))
+
+  ipcMain.handle('kitchen:advance', (_event, token: unknown, orderId: unknown, action: unknown) => handleIpc(() => advanceKitchenTicket(token, orderId, action)))
+
+  ipcMain.handle('operations:snapshot', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'operations.view'); return getOperationsSnapshot(actor) }))
+
   ipcMain.handle('rbac:listRoles', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'roles.manage'); return listRoles() }))
+
+  ipcMain.handle('rbac:assignableRoles', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); return listAssignableRoles(actor) }))
 
   ipcMain.handle('rbac:listPermissions', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'roles.manage'); return listPermissions() }))
 
@@ -195,6 +209,14 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('staff:availability:remove', (_event, token: unknown, id: unknown) => handleIpc(() => removeAvailability(id, requirePermission(token, 'staff.manage'))))
 
   ipcMain.handle('pos:createSale', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'pos.access'); const sale = createPosSale(input, actor); scheduleSyncSoon(); return sale }))
+
+  ipcMain.handle('pos:listSales', (_event, token: unknown, limit: unknown) => handleIpc(() => { const actor = requirePermission(token, 'pos.access'); return listPosSales(actor, limit) }))
+
+  ipcMain.handle('pos:getSale', (_event, token: unknown, id: unknown) => handleIpc(() => { const actor = requirePermission(token, 'pos.access'); return getPosSale(id, actor) }))
+
+  ipcMain.handle('refunds:create', (_event, token: unknown, input: unknown) => handleIpc(() => createRefund(token, input)))
+
+  ipcMain.handle('refunds:list', (_event, token: unknown, filter: unknown) => handleIpc(() => { const value = typeof filter === 'object' && filter !== null ? filter as Record<string, unknown> : {}; return listRefunds(token, { saleId: value.saleId, orderId: value.orderId }) }))
 
   ipcMain.handle('printer:printReceipt', (event, input: unknown) => handleIpcAsync(async () => { const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const paperWidth = payload.paperWidth === '58' ? '58' : '80'; const widthMm = paperWidth === '58' ? 58 : 80; const requested = typeof payload.heightMm === 'number' && Number.isFinite(payload.heightMm) ? payload.heightMm : 200; const heightMm = Math.round(Math.min(1000, Math.max(40, requested))); const outcome = await new Promise<{ printed: boolean; reason: string | null }>((resolve) => { event.sender.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: heightMm * 1000 } }, (success: boolean, failureReason: string) => { resolve({ printed: success, reason: success ? null : failureReason || null }) }) }); return { ...outcome, paperWidth, heightMm } }))
 

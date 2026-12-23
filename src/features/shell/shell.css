@@ -808,6 +808,12 @@
   font-size: 8px;
 }
 
+.shell-topnav.is-kitchen-role .shell-top-search,
+.shell-topnav.is-kitchen-role .shell-status-printer,
+.shell-topnav.is-kitchen-role .shell-status-sync {
+  display: none;
+}
+
 /* ---------------- Content ---------------- */
 
 .shell-content {
@@ -831,6 +837,19 @@
 .shell-content.is-tables {
   overflow: auto;
   padding: 14px 16px 16px;
+}
+
+.shell-content.is-kitchen {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 16px 16px;
+}
+
+.shell-content.is-kitchen .shell-page-transition {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
 }
 
 .shell-content.is-products {
@@ -1186,13 +1205,11 @@
 .shell-auth-users small { color: var(--text-muted); font-size: 9px; text-transform: capitalize; }
 .shell-auth-pin { display: flex; flex-direction: column; gap: 8px; }
 .shell-auth-pin-title { margin: 0; font-size: 10px; font-weight: 700; color: var(--text); }
-.shell-auth-pin-display { min-height: 44px; display: flex; align-items: center; justify-content: center; letter-spacing: 8px; font-size: 20px; font-weight: 700; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
-.shell-auth-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.shell-auth-keypad button { min-height: 42px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
-.shell-auth-keypad button:active { background: var(--primary); color: var(--on-primary); }
-.shell-auth-pin-submit { min-height: 36px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-primary); font-weight: 700; cursor: pointer; }
-.shell-auth-pin-submit:disabled { opacity: 0.55; cursor: not-allowed; }
 .shell-auth-back { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 10px; font-weight: 700; cursor: pointer; }
+
+.shell-auth-pin-steps { display: flex; gap: 6px; }
+.shell-auth-pin-steps span { flex: 1; padding: 5px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--text-muted); font-size: 9px; font-weight: 700; text-align: center; }
+.shell-auth-pin-steps span.is-active { border-color: var(--primary); color: var(--primary); }
 
 /* Live device status pills */
 .shell-status-wrap { position: relative; }

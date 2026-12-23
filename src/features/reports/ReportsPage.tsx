@@ -110,6 +110,35 @@ export function ReportsPage({ token, identity }: ReportsPageProps) {
 
   const maxStatus = Math.max(1, ...statusRows.map((r) => r.count))
 
+  const canSeeBusiness =
+    identity === null ||
+    identity.permissions.includes('reports.viewBranch') ||
+    identity.permissions.includes('reports.viewAll')
+
+  if (!canSeeBusiness) {
+    return (
+      <div className="reports-page">
+        <header className="reports-header">
+          <div>
+            <h1>My shift</h1>
+            <p>
+              Signed in as {identity?.fullName}. You can see your own shift only; business
+              reports need a manager.
+            </p>
+          </div>
+        </header>
+        <section className="reports-card">
+          <div className="reports-card-head">
+            <h2>Shift summary</h2>
+          </div>
+          <p className="reports-muted">
+            Your shift totals will appear here once shift closing is enabled.
+          </p>
+        </section>
+      </div>
+    )
+  }
+
   return (
     <div className="reports-page">
       <header className="reports-header">

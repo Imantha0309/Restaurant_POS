@@ -1,7 +1,6 @@
 import { formatLkr } from '../../../utils/currency'
 import type { Product } from '../types'
 import { FoodImage } from './FoodImage'
-import { PosIcon } from './PosIcon'
 
 interface ProductCardProps {
   product: Product
@@ -9,30 +8,31 @@ interface ProductCardProps {
   isSoldOut?: boolean
 }
 
+/** One tap anywhere on the tile adds the item (no separate Add button). */
 export function ProductCard({ product, onAdd, isSoldOut = false }: ProductCardProps) {
   return (
-    <article className={`product-card${isSoldOut ? ' is-sold-out' : ''}`} title={product.description}>
-      <div className="product-image-wrap">
-        <FoodImage className="product-image" src={product.image} alt={product.name} />
-        {product.badge ? <span className="product-badge">{product.badge}</span> : null}
-        {isSoldOut ? <span className="product-badge is-sold-out-badge">Sold out</span> : null}
-      </div>
-
-      <div className="product-info">
-        <h3 className="product-name">{product.name}</h3>
-        <p className="product-price-line">{formatLkr(product.price)}</p>
-        <button
-          type="button"
-          className="add-button"
-          disabled={isSoldOut}
-          onClick={() => onAdd(product)}
-          title={isSoldOut ? 'Sold out' : `Add ${product.name} to order`}
-          aria-label={isSoldOut ? 'Sold out' : `Add ${product.name} to order`}
-        >
-          <PosIcon name="cart" size={16} />
-          {isSoldOut ? 'Sold out' : 'Add'}
-        </button>
-      </div>
-    </article>
+    <button
+      type="button"
+      className={`product-card${isSoldOut ? ' is-sold-out' : ''}`}
+      title={product.description}
+      disabled={isSoldOut}
+      onClick={() => onAdd(product)}
+      aria-label={isSoldOut ? `${product.name} is sold out` : `Add ${product.name} to order`}
+    >
+      {product.image ? (
+        <span className="product-image-wrap">
+          <FoodImage className="product-image" src={product.image} alt="" />
+        </span>
+      ) : null}
+      <span className="product-info">
+        <span className="product-name">{product.name}</span>
+        <span className="product-price-line">{formatLkr(product.price)}</span>
+        {isSoldOut ? (
+          <span className="product-flag is-sold-out-badge">Sold out</span>
+        ) : product.badge ? (
+          <span className="product-flag">{product.badge}</span>
+        ) : null}
+      </span>
+    </button>
   )
 }

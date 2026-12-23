@@ -1,8 +1,8 @@
-import { AppShell } from './features/shell/AppShell'
+import { SessionGate } from './features/auth/SessionGate'
 import './App.css'
 
 function App() {
-  return <AppShell />
+  return <SessionGate />
 }
 
 export default App

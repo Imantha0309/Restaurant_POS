@@ -31,6 +31,27 @@ export interface ProductRecipeLine {
   quantity: number
 }
 
+export interface ProductVariantRecord {
+  id: number
+  name: string
+  priceDelta: number
+  sortOrder: number
+}
+
+export interface ProductOptionChoiceRecord {
+  id: number
+  name: string
+  priceDelta: number
+}
+
+export interface ProductOptionGroupRecord {
+  id: number
+  name: string
+  minSelect: number
+  maxSelect: number
+  choices: ProductOptionChoiceRecord[]
+}
+
 export interface ProductRecord {
   id: number
   uid: string
@@ -54,6 +75,8 @@ export interface ProductRecord {
   station: string
   taxGroup: string
   recipe: ProductRecipeLine[]
+  variants: ProductVariantRecord[]
+  optionGroups: ProductOptionGroupRecord[]
   isAvailable: boolean
   isSoldOut: boolean
   stockTracked: boolean
@@ -80,6 +103,14 @@ export interface ProductInput {
   station: string
   taxGroup: string
   recipe: Array<{ inventoryItemId: number; quantity: number }> | null
+  variants: Array<{ name: string; priceDelta: number; sortOrder: number }> | null
+  optionGroups: Array<{
+    name: string
+    minSelect: number
+    maxSelect: number
+    sortOrder: number
+    choices: Array<{ name: string; priceDelta: number }>
+  }> | null
   isAvailable: boolean
   sortOrder: number
 }
@@ -134,6 +165,9 @@ const MAX_BADGE = 40
 const MAX_STATION = 40
 const MAX_TAX_GROUP = 40
 const MAX_RECIPE_LINES = 50
+const MAX_VARIANTS = 30
+const MAX_OPTION_GROUPS = 10
+const MAX_OPTION_CHOICES = 20
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 const SELECT_CATEGORIES = `
@@ -204,6 +238,15 @@ function priceIn(value: unknown, label: string, allowZero = false): number {
     throw new AppError('VALIDATION_ERROR', `${label} is too large.`)
   }
   return toCents(n)
+}
+
+function wholeNumber(value: unknown, label: string, fallback: number): number {
+  if (value === undefined) return fallback
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(n) || n < 0) {
+    throw new AppError('VALIDATION_ERROR', `${label} must be a whole number of zero or more.`)
+  }
+  return n
 }
 
 function parseJsonStringList(value: string | null): string[] {
@@ -396,6 +439,8 @@ function toProductRecord(row: ProductRow): ProductRecord {
     station: row.station || 'kitchen',
     taxGroup: row.tax_group || 'standard',
     recipe: [],
+    variants: [],
+    optionGroups: [],
     isAvailable: row.is_available === 1,
     isSoldOut: row.is_sold_out === 1,
     stockTracked: row.stock_tracked === 1,
@@ -521,6 +566,229 @@ function normalizeRecipe(
     seen.add(inventoryItemId)
     return { inventoryItemId, quantity: Math.round(quantity * 1000) / 1000 }
   })
+}
+
+interface VariantRow {
+  id: number
+  product_id: number
+  name: string
+  price_delta_cents: number
+  sort_order: number
+}
+
+interface OptionGroupRow {
+  id: number
+  product_id: number
+  name: string
+  min_select: number
+  max_select: number
+  sort_order: number
+}
+
+interface OptionChoiceRow {
+  id: number
+  group_id: number
+  name: string
+  price_delta_cents: number
+  sort_order: number
+}
+
+interface MenuExtras {
+  variants: Map<number, ProductVariantRecord[]>
+  optionGroups: Map<number, ProductOptionGroupRecord[]>
+}
+
+/** Sizes and option groups for all products, or one product, in three queries. */
+function readMenuExtras(productId?: number): MenuExtras {
+  const productFilter = productId === undefined ? '' : 'WHERE product_id = ?'
+  const params = productId === undefined ? [] : [productId]
+  const variants = new Map<number, ProductVariantRecord[]>()
+  const optionGroups = new Map<number, ProductOptionGroupRecord[]>()
+  const groupById = new Map<number, ProductOptionGroupRecord>()
+
+  const variantRows = sqliteAdapter.query<VariantRow>(
+    `SELECT id, product_id, name, price_delta_cents, sort_order
+       FROM product_variants ${productFilter}
+      ORDER BY sort_order ASC, name COLLATE NOCASE ASC`,
+    params,
+  )
+  for (const row of variantRows) {
+    const list = variants.get(row.product_id) ?? []
+    list.push({
+      id: row.id,
+      name: row.name,
+      priceDelta: toRupees(row.price_delta_cents),
+      sortOrder: row.sort_order,
+    })
+    variants.set(row.product_id, list)
+  }
+
+  const groupRows = sqliteAdapter.query<OptionGroupRow>(
+    `SELECT id, product_id, name, min_select, max_select, sort_order
+       FROM product_option_groups ${productFilter}
+      ORDER BY sort_order ASC, name COLLATE NOCASE ASC`,
+    params,
+  )
+  for (const row of groupRows) {
+    const record: ProductOptionGroupRecord = {
+      id: row.id,
+      name: row.name,
+      minSelect: row.min_select,
+      maxSelect: row.max_select,
+      choices: [],
+    }
+    groupById.set(row.id, record)
+    const list = optionGroups.get(row.product_id) ?? []
+    list.push(record)
+    optionGroups.set(row.product_id, list)
+  }
+
+  const choiceFilter = productId === undefined ? '' : 'WHERE g.product_id = ?'
+  const choiceRows = sqliteAdapter.query<OptionChoiceRow>(
+    `SELECT c.id, c.group_id, c.name, c.price_delta_cents, c.sort_order
+       FROM product_option_choices c
+       JOIN product_option_groups g ON g.id = c.group_id
+       ${choiceFilter}
+      ORDER BY c.sort_order ASC, c.name COLLATE NOCASE ASC`,
+    params,
+  )
+  for (const row of choiceRows) {
+    groupById.get(row.group_id)?.choices.push({
+      id: row.id,
+      name: row.name,
+      priceDelta: toRupees(row.price_delta_cents),
+    })
+  }
+
+  return { variants, optionGroups }
+}
+
+function normalizeVariants(
+  value: unknown,
+): Array<{ name: string; priceDelta: number; sortOrder: number }> {
+  if (!Array.isArray(value)) {
+    throw new AppError('VALIDATION_ERROR', 'Sizes must be a list.')
+  }
+  if (value.length > MAX_VARIANTS) {
+    throw new AppError('VALIDATION_ERROR', `At most ${MAX_VARIANTS} sizes are allowed.`)
+  }
+  const seen = new Set<string>()
+  return value.map((entry, index) => {
+    const record = objectInput(entry)
+    const name = requiredText(record.name, 'Size name', MAX_NAME)
+    const key = name.toLowerCase()
+    if (seen.has(key)) {
+      throw new AppError('VALIDATION_ERROR', `Size "${name}" is repeated.`)
+    }
+    seen.add(key)
+    const priceDelta = priceIn(record.priceDelta ?? 0, 'Size price', true)
+    return { name, priceDelta, sortOrder: index }
+  })
+}
+
+function normalizeOptionGroups(value: unknown): Array<{
+  name: string
+  minSelect: number
+  maxSelect: number
+  sortOrder: number
+  choices: Array<{ name: string; priceDelta: number }>
+}> {
+  if (!Array.isArray(value)) {
+    throw new AppError('VALIDATION_ERROR', 'Option groups must be a list.')
+  }
+  if (value.length > MAX_OPTION_GROUPS) {
+    throw new AppError('VALIDATION_ERROR', `At most ${MAX_OPTION_GROUPS} option groups are allowed.`)
+  }
+  const seenGroups = new Set<string>()
+  return value.map((entry, index) => {
+    const record = objectInput(entry)
+    const name = requiredText(record.name, 'Option group name', MAX_NAME)
+    const key = name.toLowerCase()
+    if (seenGroups.has(key)) {
+      throw new AppError('VALIDATION_ERROR', `Option group "${name}" is repeated.`)
+    }
+    seenGroups.add(key)
+    if (!Array.isArray(record.choices) || record.choices.length === 0) {
+      throw new AppError('VALIDATION_ERROR', `Option group "${name}" needs at least one choice.`)
+    }
+    if (record.choices.length > MAX_OPTION_CHOICES) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Option group "${name}" can have at most ${MAX_OPTION_CHOICES} choices.`,
+      )
+    }
+    const seenChoices = new Set<string>()
+    const choices = record.choices.map((choiceEntry) => {
+      const choice = objectInput(choiceEntry)
+      const choiceName = requiredText(choice.name, 'Choice name', MAX_NAME)
+      const choiceKey = choiceName.toLowerCase()
+      if (seenChoices.has(choiceKey)) {
+        throw new AppError('VALIDATION_ERROR', `Choice "${choiceName}" is repeated.`)
+      }
+      seenChoices.add(choiceKey)
+      return { name: choiceName, priceDelta: priceIn(choice.priceDelta ?? 0, 'Choice price', true) }
+    })
+    const minSelect = wholeNumber(record.minSelect, 'Minimum selections', 0)
+    const maxSelect = wholeNumber(record.maxSelect, 'Maximum selections', 1)
+    if (maxSelect < 1 || minSelect > maxSelect) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Option group "${name}" needs a maximum of at least one and a minimum no greater than the maximum.`,
+      )
+    }
+    if (maxSelect > choices.length) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Option group "${name}" allows more selections than it has choices.`,
+      )
+    }
+    return { name, minSelect, maxSelect, sortOrder: index, choices }
+  })
+}
+
+function replaceVariants(
+  productId: number,
+  variants: Array<{ name: string; priceDelta: number; sortOrder: number }>,
+): void {
+  sqliteAdapter.execute('DELETE FROM product_variants WHERE product_id = ?', [productId])
+  if (variants.length === 0) return
+  const placeholders = variants.map(() => '(?, ?, ?, ?)').join(', ')
+  sqliteAdapter.execute(
+    `INSERT INTO product_variants (product_id, name, price_delta_cents, sort_order)
+     VALUES ${placeholders}`,
+    variants.flatMap((variant) => [productId, variant.name, variant.priceDelta, variant.sortOrder]),
+  )
+}
+
+function replaceOptionGroups(
+  productId: number,
+  groups: Array<{
+    name: string
+    minSelect: number
+    maxSelect: number
+    sortOrder: number
+    choices: Array<{ name: string; priceDelta: number }>
+  }>,
+): void {
+  sqliteAdapter.execute('DELETE FROM product_option_groups WHERE product_id = ?', [productId])
+  for (const group of groups) {
+    const created = sqliteAdapter.execute(
+      `INSERT INTO product_option_groups (product_id, name, min_select, max_select, sort_order)
+       VALUES (?, ?, ?, ?, ?)`,
+      [productId, group.name, group.minSelect, group.maxSelect, group.sortOrder],
+    )
+    const placeholders = group.choices.map(() => '(?, ?, ?, ?)').join(', ')
+    sqliteAdapter.execute(
+      `INSERT INTO product_option_choices (group_id, name, price_delta_cents, sort_order)
+       VALUES ${placeholders}`,
+      group.choices.flatMap((choice, index) => [
+        created.lastInsertRowid,
+        choice.name,
+        choice.priceDelta,
+        index,
+      ]),
+    )
+  }
 }
 
 function requireProduct(idInput: unknown): ProductRow {
@@ -686,6 +954,8 @@ function normalizeProductInput(raw: unknown, existing?: ProductRow): ProductInpu
     station,
     taxGroup,
     recipe: value.recipe === undefined ? null : normalizeRecipe(value.recipe),
+    variants: value.variants === undefined ? null : normalizeVariants(value.variants),
+    optionGroups: value.optionGroups === undefined ? null : normalizeOptionGroups(value.optionGroups),
     isAvailable,
     sortOrder,
   }
@@ -803,9 +1073,15 @@ export function archiveCategory(idInput: unknown, archived: boolean, actor: Acto
 
 export function listProducts(): ProductRecord[] {
   const recipes = recipeLineMap()
+  const extras = readMenuExtras()
   return sqliteAdapter
     .query<ProductRow>(`${SELECT_PRODUCTS} ORDER BY p.sort_order ASC, p.name COLLATE NOCASE ASC, p.id ASC`)
-    .map((row) => ({ ...toProductRecord(row), recipe: recipes.get(row.id) ?? [] }))
+    .map((row) => ({
+      ...toProductRecord(row),
+      recipe: recipes.get(row.id) ?? [],
+      variants: extras.variants.get(row.id) ?? [],
+      optionGroups: extras.optionGroups.get(row.id) ?? [],
+    }))
 }
 
 /** Read-only preview for signed-out desktop demo mode (no session required). */
@@ -815,7 +1091,13 @@ export function previewProducts(): ProductRecord[] {
 
 export function getProduct(idOrUid: unknown): ProductRecord {
   const row = requireProductByRef(idOrUid)
-  return { ...toProductRecord(row), recipe: readRecipe(row.id) }
+  const extras = readMenuExtras(row.id)
+  return {
+    ...toProductRecord(row),
+    recipe: readRecipe(row.id),
+    variants: extras.variants.get(row.id) ?? [],
+    optionGroups: extras.optionGroups.get(row.id) ?? [],
+  }
 }
 
 export function createProduct(input: unknown, actor: ActorContext): ProductRecord {
@@ -849,6 +1131,8 @@ export function createProduct(input: unknown, actor: ActorContext): ProductRecor
       ],
     )
     replaceRecipe(result.lastInsertRowid, data.recipe ?? [])
+    replaceVariants(result.lastInsertRowid, data.variants ?? [])
+    replaceOptionGroups(result.lastInsertRowid, data.optionGroups ?? [])
     return result.lastInsertRowid
   })
   const row = readProductRowById(productId)!
@@ -859,7 +1143,13 @@ export function createProduct(input: unknown, actor: ActorContext): ProductRecor
     recordRef: `product:${row.id}`,
     after: { sku: row.sku, name: row.name, priceCents: row.price_cents },
   })
-  return { ...toProductRecord(row), recipe: readRecipe(row.id) }
+  const extras = readMenuExtras(row.id)
+  return {
+    ...toProductRecord(row),
+    recipe: readRecipe(row.id),
+    variants: extras.variants.get(row.id) ?? [],
+    optionGroups: extras.optionGroups.get(row.id) ?? [],
+  }
 }
 
 export function updateProduct(idInput: unknown, input: unknown, actor: ActorContext): ProductRecord {
@@ -900,6 +1190,8 @@ export function updateProduct(idInput: unknown, input: unknown, actor: ActorCont
       ],
     )
     if (data.recipe !== null) replaceRecipe(before.id, data.recipe)
+    if (data.variants !== null) replaceVariants(before.id, data.variants)
+    if (data.optionGroups !== null) replaceOptionGroups(before.id, data.optionGroups)
   })
   const after = readProductRowById(before.id)!
   recordAudit({
@@ -910,7 +1202,13 @@ export function updateProduct(idInput: unknown, input: unknown, actor: ActorCont
     before: { sku: before.sku, name: before.name, priceCents: before.price_cents },
     after: { sku: after.sku, name: after.name, priceCents: after.price_cents },
   })
-  return { ...toProductRecord(after), recipe: readRecipe(after.id) }
+  const extras = readMenuExtras(after.id)
+  return {
+    ...toProductRecord(after),
+    recipe: readRecipe(after.id),
+    variants: extras.variants.get(after.id) ?? [],
+    optionGroups: extras.optionGroups.get(after.id) ?? [],
+  }
 }
 
 /**
@@ -1037,12 +1335,21 @@ export interface SellingProduct {
   priceCents: number
   isSoldOut: boolean
   isArchived: boolean
+  variants: Array<{ id: number; name: string; priceDeltaCents: number }>
+  optionGroups: Array<{
+    id: number
+    name: string
+    minSelect: number
+    maxSelect: number
+    choices: Array<{ id: number; name: string; priceDeltaCents: number }>
+  }>
 }
 
 /** Price check used by createPosSale (main process decides the price). */
 export function findProductForSale(productId: string): SellingProduct | null {
   const row = readProductRowByUid(productId) ?? readProductRowById(Number(productId))
   if (!row) return null
+  const extras = readMenuExtras(row.id)
   return {
     id: row.id,
     uid: row.uid,
@@ -1050,5 +1357,21 @@ export function findProductForSale(productId: string): SellingProduct | null {
     priceCents: effectivePriceCents(row),
     isSoldOut: row.is_sold_out === 1,
     isArchived: row.is_archived === 1,
+    variants: (extras.variants.get(row.id) ?? []).map((variant) => ({
+      id: variant.id,
+      name: variant.name,
+      priceDeltaCents: toCents(variant.priceDelta),
+    })),
+    optionGroups: (extras.optionGroups.get(row.id) ?? []).map((group) => ({
+      id: group.id,
+      name: group.name,
+      minSelect: group.minSelect,
+      maxSelect: group.maxSelect,
+      choices: group.choices.map((choice) => ({
+        id: choice.id,
+        name: choice.name,
+        priceDeltaCents: toCents(choice.priceDelta),
+      })),
+    })),
   }
 }

@@ -31,6 +31,7 @@ export type AppView =
   | 'customers'
   | 'inventory'
   | 'staff'
+  | 'kitchen'
   | 'reports'
   | 'settings'
   | 'coming-soon'
@@ -64,6 +65,7 @@ export const ROUTE_PATHS = {
   customers: '/customers',
   inventory: '/inventory',
   staff: '/staff',
+  kitchen: '/kitchen',
   reports: '/reports',
   settings: '/settings',
   reservations: '/tables/reservations',
@@ -156,9 +158,9 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         icon: ChefHat,
         featureKey: 'kitchen_kot',
         permission: 'kitchen.view',
-        view: 'coming-soon',
+        view: 'kitchen',
         module: 'Kitchen KOT',
-        implemented: false,
+        implemented: true,
       },
       {
         key: 'delivery-orders',
@@ -427,6 +429,10 @@ export function resolveRoute(pathname: string, search = ''): ResolvedRoute {
     return { view: 'staff', module: null }
   }
 
+  if (pathname === ROUTE_PATHS.kitchen) {
+    return { view: 'kitchen', module: null }
+  }
+
   if (pathname === ROUTE_PATHS.reports) {
     return { view: 'reports', module: null }
   }
@@ -459,6 +465,8 @@ export function pathForView(view: AppView, module?: string | null): string {
       return ROUTE_PATHS.inventory
     case 'staff':
       return ROUTE_PATHS.staff
+    case 'kitchen':
+      return ROUTE_PATHS.kitchen
     case 'reports':
       return ROUTE_PATHS.reports
     case 'settings':
@@ -484,16 +492,18 @@ export function isNavigationItemAllowed(
 export function getVisibleNavigation(
   isEnabled: (key: string) => boolean,
   permissions: string[],
+  allowedViews?: AppView[],
 ): NavigationGroup[] {
+  const isAllowed = (item: NavigationItem) =>
+    isNavigationItemAllowed(item, isEnabled, permissions) &&
+    (!allowedViews || allowedViews.includes(item.view))
   return NAVIGATION_GROUPS.map((group) => ({
     ...group,
     items: group.items
-      .filter((item) => isNavigationItemAllowed(item, isEnabled, permissions))
+      .filter(isAllowed)
       .map((item) => ({
         ...item,
-        children: item.children?.filter((child) =>
-          isNavigationItemAllowed(child, isEnabled, permissions),
-        ),
+        children: item.children?.filter(isAllowed),
       })),
   })).filter((group) => group.items.length > 0)
 }

@@ -39,6 +39,9 @@ export interface OrderRecord {
   lines: OrderLine[]
   totals: OrderTotals
   note?: string
+  /** Where the order lives: a table order in SQLite or a completed POS sale. */
+  source: 'table' | 'pos'
+  refId: number
 }
 
 export interface OrdersSummary {

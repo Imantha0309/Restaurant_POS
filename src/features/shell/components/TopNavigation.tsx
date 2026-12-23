@@ -29,6 +29,7 @@ interface TopNavigationProps {
   multiBranchEnabled: boolean
   onLogout: () => void
   onSignIn: () => void
+  onSwitchUser: () => void
 }
 
 type OpenPanel = 'branch' | 'notifications' | 'profile' | 'search' | 'terminal' | 'kds' | 'printer' | 'sync' | null
@@ -89,6 +90,7 @@ export function TopNavigation({
   multiBranchEnabled,
   onLogout,
   onSignIn,
+  onSwitchUser,
 }: TopNavigationProps) {
   const navigate = useNavigate()
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null)
@@ -96,6 +98,10 @@ export function TopNavigation({
   const [query, setQuery] = useState('')
   const [notificationsRead, setNotificationsRead] = useState(false)
   const online = useSyncExternalStore(subscribeToNetwork, isOnline)
+  // The Kitchen role gets a minimal top bar: no search, printer or sync controls.
+  const kitchenRole =
+    identity?.roles.includes('kitchen_staff') === true &&
+    !identity.roles.some((role) => role === 'owner' || role === 'branch_manager')
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -141,7 +147,10 @@ export function TopNavigation({
   }
 
   return (
-    <header className="shell-topnav" ref={rootRef}>
+    <header
+      className={`shell-topnav${kitchenRole ? ' is-kitchen-role' : ''}`}
+      ref={rootRef}
+    >
       <button
         type="button"
         className="shell-top-icon-button shell-mobile-nav-button"
@@ -300,7 +309,7 @@ export function TopNavigation({
           ) : null}
         </div>
 
-        <div className="shell-status-wrap">
+        <div className="shell-status-wrap shell-status-printer">
           <button
             type="button"
             className={`shell-status-pill shell-status-button${printer.state === 'connected' ? ' is-connected' : printer.state === 'disconnected' ? ' is-disconnected' : ''}`}
@@ -322,7 +331,7 @@ export function TopNavigation({
           ) : null}
         </div>
 
-        <div className="shell-status-wrap">
+        <div className="shell-status-wrap shell-status-sync">
           <button
             type="button"
             className={`shell-status-pill shell-status-button${sync.enabled ? ' is-connected' : ' is-disconnected'}`}
@@ -435,6 +444,16 @@ export function TopNavigation({
             ))}
           </div>
         ) : null}
+
+        <button
+          type="button"
+          className="shell-top-icon-button"
+          onClick={onSwitchUser}
+          aria-label="Switch user"
+          title="Switch user"
+        >
+          <AppIcon name="users" size={16} />
+        </button>
 
         <div className="shell-profile-wrap">
           <button

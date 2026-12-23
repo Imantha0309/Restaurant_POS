@@ -93,6 +93,8 @@ export interface ReservationRecord {
   specialRequests: string | null
 }
 
+export type KitchenLineStatus = 'new' | 'sent' | 'preparing' | 'ready' | 'served' | 'cancelled'
+
 export interface OrderLineRecord {
   id: number
   orderId: number
@@ -102,6 +104,12 @@ export interface OrderLineRecord {
   modifier: string | null
   imageRef: string | null
   sortOrder: number
+  kitchenStatus: KitchenLineStatus
+  sentAt: string | null
+  readyAt: string | null
+  servedAt: string | null
+  cancelReason: string | null
+  station: string
 }
 
 export interface TableOrderRecord {
@@ -122,6 +130,7 @@ export interface TableOrderRecord {
   taxAmount: number
   note: string | null
   isSplit: boolean
+  isKitchenTicket: boolean
   mergedIntoOrderId: number | null
   createdAt: string
   billPrintedAt: string | null

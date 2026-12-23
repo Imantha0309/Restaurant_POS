@@ -4,9 +4,7 @@ import { settingString } from '../shell/hooks/useAppSettings'
 import type { AppView } from '../shell/navigation'
 import {
   DashboardHeader,
-  DemoBadge,
   FeaturedMenuItem,
-  KpiCard,
   LowStockAlerts,
   OrderStatusChart,
   PaymentBreakdown,
@@ -16,11 +14,13 @@ import {
   TableStatusPanel,
   TopSellingItems,
 } from './components'
-import { DEMO_KPIS } from './data/demoData'
+import { OperationsBoard } from './components/OperationsBoard'
 import { useDashboardState } from './hooks/useDashboardState'
+import { useOperationsSnapshot } from './hooks/useOperationsSnapshot'
 import './dashboard.css'
 
 interface DashboardPageProps {
+  token: string | null
   identity: AuthIdentity | null
   settings: Record<string, unknown>
   isEnabled: (key: string) => boolean
@@ -29,6 +29,7 @@ interface DashboardPageProps {
 }
 
 export function DashboardPage({
+  token,
   identity,
   settings,
   isEnabled,
@@ -36,6 +37,7 @@ export function DashboardPage({
   onNavigate,
 }: DashboardPageProps) {
   const state = useDashboardState()
+  const operations = useOperationsSnapshot(token)
   const restaurantName = settingString(settings, 'restaurant.name', 'LankaServe RMS')
   const timezone = settingString(settings, 'localization.timezone', 'Asia/Colombo')
 
@@ -52,18 +54,11 @@ export function DashboardPage({
         onRefresh={state.refresh}
       />
 
-      <div className="dash-notice">
-        <DemoBadge label="Preview metrics" />
-        <span>
-          All figures on this dashboard are demonstration data. Real reporting is not connected yet.
-        </span>
-      </div>
-
-      <section className="dash-kpi-grid" aria-label="Key performance indicators">
-        {DEMO_KPIS.map((metric) => (
-          <KpiCard key={metric.key} metric={metric} />
-        ))}
-      </section>
+      <OperationsBoard
+        snapshot={operations.snapshot}
+        error={operations.error}
+        onNavigate={onNavigate}
+      />
 
       <section className="dash-analytics-grid">
         <SalesOverview

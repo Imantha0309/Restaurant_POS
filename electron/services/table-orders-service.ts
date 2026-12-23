@@ -1,3 +1,4 @@
+import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { toCents, toRupees } from './money'
@@ -43,6 +44,7 @@ interface LineRow {
   modifier: string | null
   image_ref: string | null
   sort_order: number
+  kitchen_status: string
 }
 
 function objectInput(value: unknown, label: string): Record<string, unknown> {
@@ -285,13 +287,19 @@ const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   merged: [],
 }
 
-export function advanceOrderStatus(token: unknown, orderIdValue: unknown, nextValue: unknown): TableOrderRecord {
-  const actor = requireTablesActor(token, 'tables.operate')
+export function advanceOrderStatus(token: unknown, orderIdValue: unknown, nextValue: unknown, reasonValue?: unknown): TableOrderRecord {
   const orderId = integer(orderIdValue, 'Order id')
   const next = text(nextValue, 'Order status').toLowerCase() as OrderStatus
+  // Taking payment is its own permission; everything else is table service.
+  const actor = requireTablesActor(token, next === 'completed' ? 'payments.take' : 'tables.operate')
+  const reason =
+    reasonValue === undefined ? null : text(reasonValue, 'Reason', false).slice(0, 500) || null
   return sqliteAdapter.transaction(() => {
     const order = assertActiveOrder(getRawOrder(orderId))
-    if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
+    // Settling happens at the counter, so payment holders need not own the table.
+    if (order.table_id !== null && next !== 'completed') {
+      assertTableOperationAccess(actor, order.table_id)
+    }
     if (!STATUS_TRANSITIONS[order.status].includes(next)) {
       throw new AppError(
         'VALIDATION_ERROR',
@@ -340,6 +348,15 @@ export function advanceOrderStatus(token: unknown, orderIdValue: unknown, nextVa
         `UPDATE reservations SET status = ?, updated_at = datetime('now') WHERE id = ?`,
         [next === 'cancelled' ? 'cancelled' : 'completed', order.reservation_id],
       )
+    }
+    if (reason !== null) {
+      recordAudit({
+        userId: actor.userId,
+        action: `tables.order_${next}`,
+        module: 'tables',
+        recordRef: `order:${orderId}`,
+        after: { orderNo: order.order_no, reason },
+      })
     }
     return getOrderRecord(orderId)!
   })
@@ -574,7 +591,7 @@ export function mergeTables(token: unknown, primaryValue: unknown, tableIdsValue
  * state. The physical table state stays occupied until payment settles it.
  */
 export function printOrderBill(token: unknown, orderIdValue: unknown): TableOrderRecord {
-  const actor = requireTablesActor(token, 'tables.operate')
+  const actor = requireTablesActor(token, 'billing.print')
   const orderId = integer(orderIdValue, 'Order id')
   return sqliteAdapter.transaction(() => {
     const order = assertActiveOrder(getRawOrder(orderId))
@@ -691,7 +708,7 @@ function assertEditableOrder(order: OrderRow | undefined): OrderRow {
   return active
 }
 
-function parseLineInput(value: unknown): { name: string; unitPrice: number; quantity: number; modifier: string | null } {
+function parseLineInput(value: unknown): { name: string; unitPrice: number; quantity: number; modifier: string | null; station: string } {
   const input = objectInput(value, 'Order line')
   const name = text(input.name, 'Item name')
   const unitPrice = money(input.unitPrice, 'Unit price')
@@ -700,7 +717,14 @@ function parseLineInput(value: unknown): { name: string; unitPrice: number; quan
     throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
   }
   const modifier = text(input.modifier, 'Modifier', false) || null
-  return { name, unitPrice, quantity, modifier }
+  const stationRaw = text(input.station, 'Station', false) || 'kitchen'
+  if (!/^[a-z0-9_-]{1,40}$/i.test(stationRaw)) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'Station must be 1-40 letters, digits, dashes or underscores.',
+    )
+  }
+  return { name, unitPrice, quantity, modifier, station: stationRaw.toLowerCase() }
 }
 
 export function addOrderLine(token: unknown, orderIdValue: unknown, value: unknown): TableOrderRecord {
@@ -716,9 +740,9 @@ export function addOrderLine(token: unknown, orderIdValue: unknown, value: unkno
     )
     const sortOrder = (maxSort?.maxSort ?? -1) + 1
     sqliteAdapter.execute(
-      `INSERT INTO order_lines (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order)
-       VALUES (?, ?, ?, ?, ?, NULL, ?)`,
-      [orderId, line.name, toCents(line.unitPrice), line.quantity, line.modifier, sortOrder],
+      `INSERT INTO order_lines (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, station)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [orderId, line.name, toCents(line.unitPrice), line.quantity, line.modifier, sortOrder, line.station],
     )
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
     if (order.table_id !== null) {
@@ -767,6 +791,16 @@ export function updateOrderLine(
         : (text(input.modifier, 'Modifier', false) || null)
     const name = input.name === undefined ? existing.name : text(input.name, 'Item name')
 
+    if (
+      existing.kitchen_status !== 'new' &&
+      (quantity !== existing.quantity || name !== existing.name || modifier !== existing.modifier)
+    ) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'This item was already sent to the kitchen. Cancel it with a manager PIN instead.',
+      )
+    }
+
     sqliteAdapter.execute(
       `UPDATE order_lines SET name = ?, quantity = ?, modifier = ? WHERE id = ? AND order_id = ?`,
       [name, quantity, modifier, lineId, orderId],
@@ -804,6 +838,12 @@ export function removeOrderLine(
       [lineId, orderId],
     )
     if (!existing) throw new AppError('NOT_FOUND', 'Order line was not found.')
+    if (existing.kitchen_status !== 'new' && !actor.permissions.includes('orders.cancelSent')) {
+      throw new AppError(
+        'FORBIDDEN',
+        'Only a manager can remove an item that was already sent to the kitchen.',
+      )
+    }
     const count = sqliteAdapter.queryOne<{ count: number }>(
       'SELECT COUNT(*) AS count FROM order_lines WHERE order_id = ?',
       [orderId],
@@ -825,6 +865,264 @@ export function removeOrderLine(
         orderId,
       )
     }
+    return getOrderRecord(orderId)!
+  })
+}
+
+/**
+ * Sends only lines that were never sent, so sending again after adding items
+ * creates no duplicate kitchen tickets.
+ */
+export function sendOrderToKitchen(token: unknown, orderIdValue: unknown): TableOrderRecord {
+  const actor = requireTablesActor(token, 'tables.operate')
+  const orderId = integer(orderIdValue, 'Order id')
+  return sqliteAdapter.transaction(() => {
+    const order = assertEditableOrder(getRawOrder(orderId))
+    if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
+    const unsent = sqliteAdapter.queryOne<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM order_lines WHERE order_id = ? AND kitchen_status = 'new'`,
+      [orderId],
+    )!.count
+    if (unsent === 0) {
+      throw new AppError('VALIDATION_ERROR', 'There are no new items to send. Add items first.')
+    }
+    sqliteAdapter.execute(
+      `UPDATE order_lines
+          SET kitchen_status = 'sent', sent_at = datetime('now')
+        WHERE order_id = ? AND kitchen_status = 'new'`,
+      [orderId],
+    )
+    sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (order.table_id !== null) {
+      const table = getTableRow(order.table_id)!
+      recordTableActivity(
+        table.id,
+        'order_sent_to_kitchen',
+        table.status,
+        table.status,
+        { orderNo: order.order_no, items: unsent },
+        actor,
+        orderId,
+      )
+    }
+    return getOrderRecord(orderId)!
+  })
+}
+
+const KITCHEN_TRANSITIONS: Record<string, string[]> = {
+  preparing: ['sent'],
+  ready: ['sent', 'preparing'],
+  served: ['sent', 'preparing', 'ready'],
+}
+
+/** Kitchen marks items preparing/ready; the waiter marks them served. */
+export function setOrderLineKitchenStatus(
+  token: unknown,
+  orderIdValue: unknown,
+  lineIdValue: unknown,
+  statusValue: unknown,
+): TableOrderRecord {
+  const orderId = integer(orderIdValue, 'Order id')
+  const lineId = integer(lineIdValue, 'Line id')
+  const status = text(statusValue, 'Kitchen status').toLowerCase()
+  if (!(status in KITCHEN_TRANSITIONS)) {
+    throw new AppError('VALIDATION_ERROR', 'Kitchen status must be preparing, ready or served.')
+  }
+  const actor = requireTablesActor(token, status === 'served' ? 'tables.operate' : 'kitchen.updateStatus')
+  return sqliteAdapter.transaction(() => {
+    const order = assertActiveOrder(getRawOrder(orderId))
+    const existing = sqliteAdapter.queryOne<LineRow>(
+      'SELECT * FROM order_lines WHERE id = ? AND order_id = ?',
+      [lineId, orderId],
+    )
+    if (!existing) throw new AppError('NOT_FOUND', 'Order line was not found.')
+    if (existing.kitchen_status === 'cancelled') {
+      throw new AppError('VALIDATION_ERROR', 'A cancelled item cannot be updated.')
+    }
+    if (!KITCHEN_TRANSITIONS[status].includes(existing.kitchen_status)) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Cannot move an item from ${existing.kitchen_status} to ${status}.`,
+      )
+    }
+
+    const timestampColumn = status === 'ready' ? 'ready_at' : status === 'served' ? 'served_at' : null
+    sqliteAdapter.execute(
+      `UPDATE order_lines
+          SET kitchen_status = ?${timestampColumn ? `, ${timestampColumn} = datetime('now')` : ''}
+        WHERE id = ? AND order_id = ?`,
+      [status, lineId, orderId],
+    )
+    if (status === 'preparing' && order.status === 'new') {
+      sqliteAdapter.execute(
+        `UPDATE table_orders SET status = 'preparing', updated_at = datetime('now') WHERE id = ?`,
+        [orderId],
+      )
+    }
+    if (status === 'ready') {
+      const outstanding = sqliteAdapter.queryOne<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM order_lines
+          WHERE order_id = ? AND kitchen_status IN ('new', 'sent', 'preparing')`,
+        [orderId],
+      )!.count
+      if (outstanding === 0) {
+        sqliteAdapter.execute(
+          `UPDATE table_orders SET status = 'ready', updated_at = datetime('now') WHERE id = ? AND status IN ('new', 'preparing')`,
+          [orderId],
+        )
+      }
+    }
+    sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (order.table_id !== null) {
+      const table = getTableRow(order.table_id)!
+      recordTableActivity(
+        table.id,
+        'order_line_kitchen_status',
+        table.status,
+        table.status,
+        { orderNo: order.order_no, lineId, item: existing.name, status },
+        actor,
+        orderId,
+      )
+    }
+    return getOrderRecord(orderId)!
+  })
+}
+
+/**
+ * Cancels one line. Unsent items need only table access; an item already sent
+ * to the kitchen needs `orders.cancelSent` (manager/owner) and a reason.
+ */
+export function cancelOrderLine(
+  token: unknown,
+  orderIdValue: unknown,
+  lineIdValue: unknown,
+  reasonValue: unknown,
+): TableOrderRecord {
+  const actor = requireTablesActor(token, 'tables.operate')
+  const orderId = integer(orderIdValue, 'Order id')
+  const lineId = integer(lineIdValue, 'Line id')
+  const reason = text(reasonValue, 'Reason')
+  return sqliteAdapter.transaction(() => {
+    const order = assertEditableOrder(getRawOrder(orderId))
+    const existing = sqliteAdapter.queryOne<LineRow>(
+      'SELECT * FROM order_lines WHERE id = ? AND order_id = ?',
+      [lineId, orderId],
+    )
+    if (!existing) throw new AppError('NOT_FOUND', 'Order line was not found.')
+    if (existing.kitchen_status === 'cancelled') {
+      throw new AppError('VALIDATION_ERROR', 'This item is already cancelled.')
+    }
+    if (existing.kitchen_status !== 'new' && !actor.permissions.includes('orders.cancelSent')) {
+      throw new AppError(
+        'FORBIDDEN',
+        'Only a manager can cancel an item that was already sent to the kitchen.',
+      )
+    }
+    if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
+    const remaining = sqliteAdapter.queryOne<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM order_lines WHERE order_id = ? AND kitchen_status <> 'cancelled' AND id <> ?`,
+      [orderId, lineId],
+    )!.count
+    if (remaining === 0) {
+      throw new AppError('VALIDATION_ERROR', 'An order must keep at least one item. Cancel the order instead.')
+    }
+
+    sqliteAdapter.execute(
+      `UPDATE order_lines SET kitchen_status = 'cancelled', cancel_reason = ? WHERE id = ? AND order_id = ?`,
+      [reason, lineId, orderId],
+    )
+    sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (order.table_id !== null) {
+      const table = getTableRow(order.table_id)!
+      recordTableActivity(
+        table.id,
+        'order_line_cancelled',
+        table.status,
+        table.status,
+        { orderNo: order.order_no, item: existing.name, reason },
+        actor,
+        orderId,
+      )
+    }
+    return getOrderRecord(orderId)!
+  })
+}
+
+/**
+ * POS "Send to Kitchen": a ticket with no table and no bill. It reaches the KDS
+ * as sent lines and is closed there when the food is handed over.
+ */
+export function sendPosOrderToKitchen(token: unknown, inputValue: unknown): TableOrderRecord {
+  const actor = requireTablesActor(token, 'orders.create')
+  const input = objectInput(inputValue, 'Kitchen ticket')
+  const typeMap: Record<string, string> = {
+    'dine-in': 'dine_in',
+    dine_in: 'dine_in',
+    takeaway: 'takeaway',
+    delivery: 'delivery',
+    'express-bar': 'express_bar',
+    express_bar: 'express_bar',
+  }
+  const orderTypeRaw =
+    typeof input.orderType === 'string' ? input.orderType.trim().toLowerCase() : 'takeaway'
+  const orderType = typeMap[orderTypeRaw] ?? 'takeaway'
+  const note = text(input.note, 'Note', false) || null
+  if (!Array.isArray(input.lines) || input.lines.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'Add items before sending to the kitchen.')
+  }
+  const lines = input.lines.map((raw) => {
+    const line = objectInput(raw, 'Kitchen line')
+    const name = text(line.name, 'Item name')
+    const quantity = integer(line.quantity, 'Quantity')
+    if (quantity < 1 || quantity > 99) {
+      throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
+    }
+    const unitPrice = money(line.unitPrice, 'Unit price')
+    const modifier = text(line.modifier, 'Modifier', false) || null
+    const station = (text(line.station, 'Station', false) || 'kitchen').toLowerCase()
+    if (!/^[a-z0-9_-]{1,40}$/.test(station)) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'Station must be 1-40 letters, digits, dashes or underscores.',
+      )
+    }
+    return { name, quantity, unitPrice, modifier, station }
+  })
+
+  return sqliteAdapter.transaction(() => {
+    const orderNo = nextOrderNo()
+    const created = sqliteAdapter.execute(
+      `INSERT INTO table_orders
+         (order_no, table_id, order_type, status, payment_status, cashier_name, note, is_kitchen_ticket)
+       VALUES (?, NULL, ?, 'new', 'unpaid', ?, ?, 1)`,
+      [orderNo, orderType, actor.fullName || null, note],
+    )
+    const orderId = created.lastInsertRowid
+    const placeholders = lines
+      .map(() => "(?, ?, ?, ?, ?, NULL, ?, 'sent', datetime('now'), ?)")
+      .join(', ')
+    sqliteAdapter.execute(
+      `INSERT INTO order_lines
+         (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, kitchen_status, sent_at, station)
+       VALUES ${placeholders}`,
+      lines.flatMap((line, index) => [
+        orderId,
+        line.name,
+        toCents(line.unitPrice),
+        line.quantity,
+        line.modifier,
+        index,
+        line.station,
+      ]),
+    )
+    recordAudit({
+      userId: actor.userId,
+      action: 'kitchen.pos_ticket_created',
+      module: 'kitchen',
+      recordRef: `order:${orderId}`,
+      after: { orderNo, items: lines.length },
+    })
     return getOrderRecord(orderId)!
   })
 }

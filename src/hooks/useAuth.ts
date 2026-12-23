@@ -3,13 +3,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { getElectronApi, unwrap } from '../services/ipc'
 import type { AuthIdentity } from '../types/electron-api'
 
-const TOKEN_KEY = 'restaurant_pos_session'
-
+/**
+ * Auth for the current window. Deliberately starts signed out: the last
+ * session is never restored, so the profile picker always comes first.
+ */
 export function useAuth() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY))
+  const [token, setToken] = useState<string | null>(null)
   const [identity, setIdentity] = useState<AuthIdentity | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Re-check a session after sign-in (a revoked account is dropped).
   useEffect(() => {
     let active = true
     if (!token) {
@@ -24,8 +27,8 @@ export function useAuth() {
         if (result.ok) {
           setIdentity(result.data)
         } else {
-          localStorage.removeItem(TOKEN_KEY)
           setToken(null)
+          setIdentity(null)
         }
       } catch (cause: unknown) {
         if (active) {
@@ -43,14 +46,13 @@ export function useAuth() {
     try {
       const result = await getElectronApi().auth.login(username, password)
       const session = unwrap(result)
-      localStorage.setItem(TOKEN_KEY, session.token)
       setToken(session.token)
       setIdentity(session.identity)
       return session.identity
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Unable to sign in.'
       setError(message)
-      throw new Error(message)
+      throw cause instanceof Error ? cause : new Error(message)
     }
   }, [])
 
@@ -59,14 +61,13 @@ export function useAuth() {
     try {
       const result = await getElectronApi().auth.loginPin(userId, pin)
       const session = unwrap(result)
-      localStorage.setItem(TOKEN_KEY, session.token)
       setToken(session.token)
       setIdentity(session.identity)
       return session
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Unable to sign in.'
       setError(message)
-      throw new Error(message)
+      throw cause instanceof Error ? cause : new Error(message)
     }
   }, [])
 
@@ -88,6 +89,15 @@ export function useAuth() {
   const listPinUsers = useCallback(async () => {
     return unwrap(await getElectronApi().auth.listPinUsers())
   }, [])
+
+  const unlockUser = useCallback(
+    async (targetUserId: number, managerUserId: number, managerPin: string) => {
+      return unwrap(
+        await getElectronApi().auth.unlockUser(targetUserId, managerUserId, managerPin),
+      )
+    },
+    [],
+  )
 
   const setupOwner = useCallback(
     async (input: { username: string; fullName: string; password: string }) => {
@@ -112,10 +122,22 @@ export function useAuth() {
         // Local sign-out should still work if desktop IPC is unavailable.
       }
     }
-    localStorage.removeItem(TOKEN_KEY)
     setToken(null)
     setIdentity(null)
   }, [token])
 
-  return { token, identity, error, login, loginPin, changePin, listPinUsers, setupOwner, logout }
+  return {
+    token,
+    identity,
+    error,
+    login,
+    loginPin,
+    changePin,
+    listPinUsers,
+    unlockUser,
+    setupOwner,
+    logout,
+  }
 }
+
+export type AuthState = ReturnType<typeof useAuth>

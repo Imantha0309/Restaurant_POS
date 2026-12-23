@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { usePolicies } from '../../hooks/usePolicies'
+import { PinPad } from '../../components/common/PinPad'
 import { getElectronApi, unwrap } from '../../services/ipc'
 import type { PublicUser, RoleInfo } from '../../types/electron-api'
 
@@ -10,7 +11,7 @@ interface AdminUsersProps {
   canManage: boolean
 }
 
-const EMPTY_FORM = { username: '', fullName: '', password: '', roleKeys: [] as string[] }
+const EMPTY_FORM = { username: '', fullName: '', email: '', password: '', roleKeys: [] as string[] }
 
 export function AdminUsers({ token, canManage }: AdminUsersProps) {
   const { policies } = usePolicies(token)
@@ -56,10 +57,10 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
     if (!canManage) return () => { active = false }
     void (async () => {
       try {
-        const result = await getElectronApi().rbac.listRoles(token)
+        const result = await getElectronApi().rbac.assignableRoles(token)
         if (active) setRoles(unwrap(result))
       } catch {
-        // Without roles.manage the create form falls back to "ask an owner".
+        // Without users.manage the create form falls back to "ask an owner".
         if (active) setRoles([])
       }
     })()
@@ -85,8 +86,7 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
     }
   }
 
-  const savePin = async (event: FormEvent) => {
-    event.preventDefault()
+  const savePin = async () => {
     if (!pinFor) return
     setPinSaving(true)
     setError(null)
@@ -129,6 +129,7 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
         await getElectronApi().auth.createUser(token, {
           username: draft.username.trim(),
           fullName: draft.fullName.trim(),
+          email: draft.email.trim() || undefined,
           password: draft.password,
           roleKeys: draft.roleKeys,
         }),
@@ -208,6 +209,15 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
                 />
               </label>
               <label className="settings-field">
+                <span className="settings-field-label">Email (optional)</span>
+                <input
+                  type="email"
+                  value={draft.email}
+                  onChange={(e) => setDraft((current) => ({ ...current, email: e.target.value }))}
+                  placeholder="staff@example.com"
+                />
+              </label>
+              <label className="settings-field">
                 <span className="settings-field-label">Password</span>
                 <input
                   type="password"
@@ -256,6 +266,7 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
                 <tr>
                   <th>Username</th>
                   <th>Full name</th>
+                  <th>Email</th>
                   <th>Roles</th>
                   <th>Status</th>
                   {canManage ? <th aria-label="Actions" /> : null}
@@ -266,6 +277,7 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
                   <tr key={user.id}>
                     <td>{user.username}</td>
                     <td>{user.fullName}</td>
+                    <td>{user.email ?? '—'}</td>
                     <td>{user.roles.length > 0 ? user.roles.join(', ') : '—'}</td>
                     <td>
                       <span className={user.isActive ? 'settings-badge settings-badge-on' : 'settings-badge'}>
@@ -318,21 +330,30 @@ export function AdminUsers({ token, canManage }: AdminUsersProps) {
         ) : null}
 
         {pinFor ? (
-          <form className="settings-form" onSubmit={(event) => void savePin(event)}>
+          <form
+            className="settings-form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void savePin()
+            }}
+          >
             <div className="settings-form-grid">
-              <label className="settings-field">
+              <div className="settings-field">
                 <span className="settings-field-label">
                   Temporary PIN for {pinFor.fullName || pinFor.username}
                 </span>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
+                <PinPad
                   value={pinDraft}
-                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ''))}
-                  placeholder="4-6 digits"
+                  onChange={setPinDraft}
+                  minLength={4}
+                  maxLength={6}
+                  label="temporary PIN"
+                  disabled={pinSaving}
+                  onSubmit={() => {
+                    if (pinDraft.length >= 4) void savePin()
+                  }}
                 />
-              </label>
+              </div>
             </div>
             <p className="settings-field-desc">The user must change this PIN at first sign-in.</p>
             <div className="settings-form-actions">

@@ -22,6 +22,91 @@ interface DeviceRecord {
   createdAt: string
 }
 
+interface KitchenLineRecord {
+  id: number
+  name: string
+  quantity: number
+  modifier: string | null
+  status: string
+  sentAt: string | null
+  readyAt: string | null
+  cancelReason: string | null
+  station: string
+}
+
+interface KitchenTicketRecord {
+  orderId: number
+  orderNo: string
+  tableName: string | null
+  customerName: string | null
+  orderType: string
+  note: string | null
+  createdAt: string
+  lines: KitchenLineRecord[]
+}
+
+interface OperationsSnapshot {
+  generatedAt: string
+  openOrders: number
+  lateTickets: number
+  occupiedTables: number
+  todaySalesCents: number
+  todayOrderCount: number
+  lowStock: Array<{
+    id: number
+    name: string
+    unit: string
+    stockQty: number
+    reorderLevel: number
+  }>
+  sync: {
+    enabled: boolean
+    connected: boolean
+    pendingCount: number
+    lastError: string | null
+  }
+}
+
+interface PosSaleRecord {
+  id: number
+  receiptNo: string
+  barcode: string
+  orderType: string
+  paymentMethod: string
+  paymentStatus: string
+  subtotal: number
+  serviceCharge: number
+  taxAmount: number
+  discountAmount: number
+  total: number
+  tenderedAmount: number
+  changeAmount: number
+  paymentReference: string | null
+  terminalId: string | null
+  cashierName: string | null
+  createdAt: string
+  lines: Array<{
+    name: string
+    unitPrice: number
+    quantity: number
+    modifiers: string[]
+    lineTotal: number
+  }>
+}
+
+interface RefundRecord {
+  id: number
+  saleId: number | null
+  orderId: number | null
+  receiptNo: string | null
+  amount: number
+  paymentMethod: string
+  reason: string
+  createdBy: number | null
+  createdByName: string | null
+  createdAt: string
+}
+
 interface SyncStatus {
   enabled: boolean
   connected: boolean
@@ -87,7 +172,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }>>> => ipcRenderer.invoke('auth:listUsers', token),
     createUser: (
       token: string,
-      input: { username: string; fullName: string; password: string; roleKeys: string[] },
+      input: { username: string; fullName: string; email?: string; password: string; roleKeys: string[] },
     ): Promise<IpcResult<{ id: number; username: string; fullName: string; roles: string[]; isActive: boolean }>> => ipcRenderer.invoke('auth:createUser', token, input),
     setUserActive: (
       token: string,
@@ -102,6 +187,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('auth:setPin', token, userId, pin),
     changePin: (token: string, currentPin: string, newPin: string): Promise<IpcResult<{ changed: boolean }>> =>
       ipcRenderer.invoke('auth:changePin', token, currentPin, newPin),
+    unlockUser: (
+      targetUserId: number,
+      managerUserId: number,
+      managerPin: string,
+    ): Promise<IpcResult<{ unlocked: boolean; userId: number }>> =>
+      ipcRenderer.invoke('auth:unlockUser', targetUserId, managerUserId, managerPin),
   },
 
   devices: {
@@ -118,9 +209,27 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('devices:revoke', token, id),
   },
 
+  kitchen: {
+    board: (token: string): Promise<IpcResult<KitchenTicketRecord[]>> =>
+      ipcRenderer.invoke('kitchen:board', token),
+    advance: (
+      token: string,
+      orderId: number,
+      action: 'start' | 'ready' | 'served' | 'undo',
+    ): Promise<IpcResult<KitchenTicketRecord>> =>
+      ipcRenderer.invoke('kitchen:advance', token, orderId, action),
+  },
+
+  operations: {
+    snapshot: (token: string): Promise<IpcResult<OperationsSnapshot>> =>
+      ipcRenderer.invoke('operations:snapshot', token),
+  },
+
   rbac: {
     listRoles: (token: string): Promise<IpcResult<Array<{ id: number; key: string; name: string }>>> =>
       ipcRenderer.invoke('rbac:listRoles', token),
+    assignableRoles: (token: string): Promise<IpcResult<Array<{ id: number; key: string; name: string }>>> =>
+      ipcRenderer.invoke('rbac:assignableRoles', token),
     listPermissions: (
       token: string,
     ): Promise<IpcResult<Array<{ id: number; key: string; description: string | null }>>> =>
@@ -333,8 +442,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
         token: string,
         orderId: number,
         status: string,
+        reason?: string,
       ): Promise<IpcResult<TableOrderRecord>> =>
-        ipcRenderer.invoke('tableOrders:advance', token, orderId, status),
+        ipcRenderer.invoke('tableOrders:advance', token, orderId, status, reason),
       reopen: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:reopen', token, orderId),
       addLine: (token: string, orderId: number, line: unknown): Promise<IpcResult<TableOrderRecord>> =>
@@ -348,6 +458,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('tableOrders:updateLine', token, orderId, lineId, patch),
       removeLine: (token: string, orderId: number, lineId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:removeLine', token, orderId, lineId),
+      sendToKitchen: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:sendToKitchen', token, orderId),
+      sendFromPos: (token: string, input: unknown): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:sendFromPos', token, input),
+      setLineStatus: (
+        token: string,
+        orderId: number,
+        lineId: number,
+        status: 'preparing' | 'ready' | 'served',
+      ): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:setLineStatus', token, orderId, lineId, status),
+      cancelLine: (
+        token: string,
+        orderId: number,
+        lineId: number,
+        reason: string,
+      ): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:cancelLine', token, orderId, lineId, reason),
       setNote: (token: string, orderId: number, note: string | null): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:setNote', token, orderId, note),
       settle: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
@@ -381,8 +509,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   pos: {
-    createSale: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+    createSale: (token: string, input: unknown): Promise<IpcResult<PosSaleRecord>> =>
       ipcRenderer.invoke('pos:createSale', token, input),
+    listSales: (token: string, limit?: number): Promise<IpcResult<PosSaleRecord[]>> =>
+      ipcRenderer.invoke('pos:listSales', token, limit),
+    getSale: (token: string, id: number): Promise<IpcResult<PosSaleRecord>> =>
+      ipcRenderer.invoke('pos:getSale', token, id),
+  },
+
+  refunds: {
+    create: (
+      token: string,
+      input: { saleId?: number; orderId?: number; amount?: number; reason: string },
+    ): Promise<IpcResult<RefundRecord>> => ipcRenderer.invoke('refunds:create', token, input),
+    list: (
+      token: string,
+      filter?: { saleId?: number; orderId?: number },
+    ): Promise<IpcResult<RefundRecord[]>> => ipcRenderer.invoke('refunds:list', token, filter),
   },
 
   menu: {

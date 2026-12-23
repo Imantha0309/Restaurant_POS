@@ -31,6 +31,26 @@ interface StoredUser {
   isActive: boolean
 }
 
+const OWNER_PERMISSIONS = [
+  'dashboard.view', 'pos.access', 'orders.view', 'tables.view', 'tables.manage',
+  'tables.operate', 'tables.assign_waiter', 'tables.modify_others', 'reservations.manage',
+  'billing.reopen', 'billing.print', 'kitchen.view', 'menu.view', 'menu.manage',
+  'inventory.view', 'inventory.manage', 'suppliers.view', 'customers.view', 'cash.view',
+  'reports.view', 'users.view', 'users.manage', 'roles.manage', 'settings.view',
+  'settings.manage', 'features.manage', 'devices.manage', 'operations.view',
+  'backup.create', 'backup.restore', 'audit.view', 'staff.view', 'staff.manage',
+  'delivery_platforms.view', 'delivery_platforms.manage',
+]
+
+/** Dev-demo accounts: the browser mock only runs in development (npm run dev). */
+const DEMO_USERS: StoredUser[] = [
+  { id: 1, username: 'owner', fullName: 'Demo Owner', password: 'DemoPass123!', pin: '1000', roles: ['owner'], permissions: OWNER_PERMISSIONS, isActive: true },
+  { id: 2, username: 'manager', fullName: 'Demo Branch Manager', password: 'DemoPass123!', pin: '2000', roles: ['branch_manager'], permissions: OWNER_PERMISSIONS.filter((key) => key !== 'roles.manage'), isActive: true },
+  { id: 3, username: 'cashier', fullName: 'Demo Cashier', password: 'DemoPass123!', pin: '3000', roles: ['cashier'], permissions: ['dashboard.view', 'pos.access', 'orders.view', 'customers.view', 'billing.print'], isActive: true },
+  { id: 4, username: 'waiter', fullName: 'Demo Waiter', password: 'DemoPass123!', pin: '4000', roles: ['waiter'], permissions: ['dashboard.view', 'orders.view', 'tables.view', 'tables.operate', 'customers.view', 'billing.print'], isActive: true },
+  { id: 5, username: 'kitchen', fullName: 'Demo Kitchen Staff', password: 'DemoPass123!', pin: '5000', roles: ['kitchen_staff'], permissions: ['kitchen.view', 'kitchen.updateStatus', 'menu.view', 'menu.markSoldOut'], isActive: true },
+]
+
 type SessionStore = Record<string, AuthIdentity>
 
 interface StoredDevice {
@@ -70,7 +90,10 @@ function toDeviceResult(device: StoredDevice) {
 // ΓöÇΓöÇ Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function readUsers(): StoredUser[] {
   try {
-    return JSON.parse(localStorage.getItem(USERS_KEY) ?? '[]') as StoredUser[]
+    const stored = localStorage.getItem(USERS_KEY)
+    if (stored) return JSON.parse(stored) as StoredUser[]
+    writeUsers(DEMO_USERS)
+    return DEMO_USERS.map((user) => ({ ...user }))
   } catch {
     return []
   }
@@ -162,6 +185,44 @@ function readInventory(): StoredInventoryItem[] {
 
 function writeInventory(items: StoredInventoryItem[]): void {
   writeJson(INVENTORY_KEY, items)
+}
+
+function normalizeMockVariants(value: unknown): MenuProduct['variants'] {
+  if (!Array.isArray(value)) return []
+  const base = Date.now()
+  return value.map((entry, index) => {
+    const record = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>
+    return {
+      id: base + index,
+      name: String(record.name ?? '').trim() || `Size ${index + 1}`,
+      priceDelta: Number(record.priceDelta) || 0,
+      sortOrder: index,
+    }
+  })
+}
+
+function normalizeMockOptionGroups(value: unknown): MenuProduct['optionGroups'] {
+  if (!Array.isArray(value)) return []
+  const base = Date.now()
+  return value.map((entry, index) => {
+    const record = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>
+    const groupId = base + 1000 + index * 100
+    const choices = Array.isArray(record.choices) ? record.choices : []
+    return {
+      id: groupId,
+      name: String(record.name ?? '').trim() || `Options ${index + 1}`,
+      minSelect: Number(record.minSelect) || 0,
+      maxSelect: Number(record.maxSelect) || 1,
+      choices: choices.map((choiceEntry, choiceIndex) => {
+        const choice = (typeof choiceEntry === 'object' && choiceEntry !== null ? choiceEntry : {}) as Record<string, unknown>
+        return {
+          id: groupId + choiceIndex + 1,
+          name: String(choice.name ?? '').trim() || `Choice ${choiceIndex + 1}`,
+          priceDelta: Number(choice.priceDelta) || 0,
+        }
+      }),
+    }
+  })
 }
 
 function normalizeMockRecipe(value: unknown): MenuProduct['recipe'] {
@@ -414,6 +475,8 @@ function initialMenuState(): MockMenuState {
       station: 'kitchen',
       taxGroup: 'standard',
       recipe: [],
+      variants: [],
+      optionGroups: [],
       isAvailable: true,
       isSoldOut: false,
       stockTracked: false,
@@ -617,6 +680,10 @@ export const browserMock: ElectronApi = {
       )
       return ok({ changed: true })
     },
+
+    async unlockUser(_targetUserId: number, _managerUserId: number, _managerPin: string) {
+      return ok({ unlocked: true, userId: _targetUserId })
+    },
   },
 
   devices: {
@@ -666,9 +733,113 @@ export const browserMock: ElectronApi = {
     },
   },
 
+  kitchen: {
+    async board() {
+      const snap = readTablesSnapshot()
+      const orders = (snap.orders as any[]).filter(
+        (o: any) =>
+          !['completed', 'cancelled', 'refunded', 'merged', 'split'].includes(o.status) &&
+          (o.lines ?? []).some((l: any) =>
+            ['sent', 'preparing', 'ready'].includes(l.kitchenStatus ?? 'new'),
+          ),
+      )
+      return ok(
+        orders.map((o: any) => ({
+          orderId: o.id,
+          orderNo: o.orderNo,
+          tableName: o.tableName ?? null,
+          customerName: o.customerName ?? null,
+          orderType: o.orderType,
+          note: o.note ?? null,
+          createdAt: o.createdAt,
+          lines: (o.lines ?? [])
+            .filter((l: any) =>
+              ['sent', 'preparing', 'ready', 'cancelled'].includes(l.kitchenStatus),
+            )
+            .map((l: any) => ({
+              id: l.id,
+              name: l.name,
+              quantity: l.quantity,
+              modifier: l.modifier ?? null,
+              status: l.kitchenStatus,
+              sentAt: l.sentAt ?? null,
+              readyAt: l.readyAt ?? null,
+              cancelReason: l.cancelReason ?? null,
+              station: l.station ?? 'kitchen',
+            })),
+        })),
+      )
+    },
+    async advance(_token, orderId, action) {
+      const snap = readTablesSnapshot()
+      const o: any = snap.orders.find((x: any) => x.id === orderId)
+      if (!o) return fail('Kitchen ticket not found.')
+      const lines = (o.lines ?? []).filter((l: any) =>
+        ['sent', 'preparing', 'ready'].includes(l.kitchenStatus),
+      )
+      if (action === 'start') {
+        for (const l of lines) if (l.kitchenStatus === 'sent') l.kitchenStatus = 'preparing'
+      } else if (action === 'ready') {
+        for (const l of lines) if (l.kitchenStatus === 'preparing') l.kitchenStatus = 'ready'
+      } else if (action === 'served') {
+        for (const l of lines) if (l.kitchenStatus === 'ready') l.kitchenStatus = 'served'
+      } else if (lines.some((l: any) => l.kitchenStatus === 'ready')) {
+        for (const l of lines) if (l.kitchenStatus === 'ready') l.kitchenStatus = 'preparing'
+      } else {
+        for (const l of lines) if (l.kitchenStatus === 'preparing') l.kitchenStatus = 'sent'
+      }
+      writeTablesSnapshot(snap)
+      return ok({
+        orderId,
+        orderNo: o.orderNo,
+        tableName: o.tableName ?? null,
+        customerName: o.customerName ?? null,
+        orderType: o.orderType,
+        note: o.note ?? null,
+        createdAt: o.createdAt,
+        lines: [],
+      })
+    },
+  },
+
+  operations: {
+    async snapshot() {
+      const snap = readTablesSnapshot()
+      const orders = snap.orders as any[]
+      const tables = snap.tables as any[]
+      const lowStock = readInventory()
+        .filter((item) => item.stockTracked && item.stockQty <= item.reorderLevel)
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          unit: item.unit,
+          stockQty: item.stockQty,
+          reorderLevel: item.reorderLevel,
+        }))
+      return ok({
+        generatedAt: new Date().toISOString(),
+        openOrders: orders.filter((order) => ['new', 'preparing', 'ready'].includes(order.status)).length,
+        lateTickets: 0,
+        occupiedTables: tables.filter((table) => table.status === 'occupied').length,
+        todaySalesCents: 0,
+        todayOrderCount: 0,
+        lowStock,
+        sync: { enabled: false, connected: false, pendingCount: 0, lastError: null },
+      })
+    },
+  },
+
   rbac: {
     async listRoles() {
       return ok([{ id: 1, key: 'owner', name: 'Owner' }])
+    },
+    async assignableRoles() {
+      return ok([
+        { id: 1, key: 'branch_manager', name: 'Branch Manager' },
+        { id: 2, key: 'cashier', name: 'Cashier' },
+        { id: 3, key: 'waiter', name: 'Waiter' },
+        { id: 4, key: 'kitchen_staff', name: 'Kitchen Staff' },
+      ])
     },
     async listPermissions() {
       return ok([])
@@ -689,6 +860,8 @@ export const browserMock: ElectronApi = {
         { key: 'table_min_charge', name: 'Table and Area Minimum Charges', classification: 'OPTIONAL' as const, enabled: false, dependencies: ['tables'] },
         { key: 'customers', name: 'Customers', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'menu_management', name: 'Menu Management', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
+        { key: 'kitchen_kot', name: 'Kitchen KOT', classification: 'OPTIONAL' as const, enabled: true, dependencies: ['dashboard'] },
+        { key: 'staff', name: 'Staff Directory', classification: 'OPTIONAL' as const, enabled: true, dependencies: ['dashboard'] },
         { key: 'inventory', name: 'Inventory', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'reports_analytics', name: 'Reports & Analytics', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'settings', name: 'Settings', classification: 'CORE' as const, enabled: true, dependencies: [] },
@@ -712,6 +885,9 @@ export const browserMock: ElectronApi = {
         'branch.name': 'Main Branch',
         'terminal.id': 'TERM-01',
         'localization.timezone': 'Asia/Colombo',
+        'security.pinLoginUserId': 0,
+        'kitchen.warnMinutes': 5,
+        'kitchen.lateMinutes': 15,
       })
     },
     async update() {
@@ -770,12 +946,16 @@ export const browserMock: ElectronApi = {
       async open(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const table:any=snap.tables.find((t:any)=>t.id===input.tableId); const order:any={id, orderNo:'DEMO-' + String(id).padStart(6,'0'), tableId:input.tableId??null, tableName:table?.number??null, customerId:input.customerId??null, customerName:null, reservationId:input.reservationId??null, orderType:'dine_in', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:input.note??null, isSplit:false, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:[]}; snap.orders.unshift(order); if(table){ table.status='occupied'; table.occupancyStartedAt=table.occupancyStartedAt||new Date().toISOString(); table.lastOrderAt=new Date().toISOString(); if(input.guests) table.guests=input.guests; } touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
       async advance(_token: string, orderId: number, status: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status=status; if(status==='completed'){ o.completedAt=new Date().toISOString(); o.paymentStatus='paid'; const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
       async reopen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='new'; o.completedAt=null; o.paymentStatus='unpaid'; touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
-      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:line.name, unitPrice:line.unitPrice, quantity:line.quantity, modifier:line.modifier??null, imageRef:null, sortOrder:o.lines.length}); writeTablesSnapshot(snap); return ok(o) },
+      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:line.name, unitPrice:line.unitPrice, quantity:line.quantity, modifier:line.modifier??null, imageRef:null, sortOrder:o.lines.length, kitchenStatus:'new', station:line.station??'kitchen'}); writeTablesSnapshot(snap); return ok(o) },
       async updateLine(_token: string, _orderId: number, lineId: number, patch: any) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const l=(o.lines||[]).find((x:any)=>x.id===lineId); if(l){ if(patch.quantity!=null) l.quantity=patch.quantity; if(patch.unitPrice!=null) l.unitPrice=patch.unitPrice; if(patch.name!=null) l.name=patch.name; writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
       async removeLine(_token: string, _orderId: number, lineId: number) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const idx=(o.lines||[]).findIndex((x:any)=>x.id===lineId); if(idx>=0){ if(o.lines.length<=1) return fail('An order must keep at least one item.'); o.lines.splice(idx,1); writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
+      async sendToKitchen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const unsent=(o.lines||[]).filter((l:any)=>!l.kitchenStatus||l.kitchenStatus==='new'); if(unsent.length===0) return fail('There are no new items to send.'); for(const l of unsent){ l.kitchenStatus='sent'; l.sentAt=new Date().toISOString() } writeTablesSnapshot(snap); return ok(o) },
+      async setLineStatus(_token: string, orderId: number, lineId: number, status: 'preparing'|'ready'|'served') { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); const l:any=o?.lines.find((x:any)=>x.id===lineId); if(!l) return fail('Line not found.'); l.kitchenStatus=status; if(status==='ready') l.readyAt=new Date().toISOString(); if(status==='served') l.servedAt=new Date().toISOString(); writeTablesSnapshot(snap); return ok(o) },
+      async cancelLine(_token: string, orderId: number, lineId: number, reason: string) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); const l:any=o?.lines.find((x:any)=>x.id===lineId); if(!l) return fail('Line not found.'); l.kitchenStatus='cancelled'; l.cancelReason=reason; writeTablesSnapshot(snap); return ok(o) },
       async setNote(_token: string, orderId: number, note: string | null) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.note=note; writeTablesSnapshot(snap); return ok(o) },
       async settle(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='completed'; o.paymentStatus='paid'; o.completedAt=new Date().toISOString(); const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
       async sendToKds() { return ok({ sent: true, ticketId: 1, orderNumber: 'DEMO' }) },
+      async sendFromPos(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const payload=(typeof input==='object'&&input!==null?input:{}) as any; const lines=Array.isArray(payload.lines)?payload.lines:[]; if(lines.length===0) return fail('Add items before sending to the kitchen.'); const order:any={id, orderNo:'KIT-'+String(id).padStart(6,'0'), tableId:null, tableName:null, customerId:null, customerName:null, reservationId:null, orderType:payload.orderType??'takeaway', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:payload.note??null, isSplit:false, isKitchenTicket:true, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:lines.map((l:any, i:number)=>({ id:id*1000+i, orderId:id, name:String(l.name??'Item'), unitPrice:Number(l.unitPrice)||0, quantity:Number(l.quantity)||1, modifier:l.modifier??null, imageRef:null, sortOrder:i, kitchenStatus:'sent', sentAt:new Date().toISOString(), station:l.station??'kitchen' }))}; snap.orders.unshift(order); touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
     },
     async transfer(_token: string, sourceTableId: number, destinationTableId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.tableId===sourceTableId && !['completed','cancelled'].includes(x.status)); if(!o) return fail('No active order.'); const from:any=snap.tables.find((t:any)=>t.id===sourceTableId); const to:any=snap.tables.find((t:any)=>t.id===destinationTableId); if(!to) return fail('Table not found.'); o.tableId=destinationTableId; o.tableName=to.number; if(from){from.status='available'; from.guests=0; from.occupancyStartedAt=null;} to.status='occupied'; to.occupancyStartedAt=to.occupancyStartedAt||new Date().toISOString(); touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
     async merge(_token: string, primaryTableId: number, _tableIds: number[]) { const snap=readTablesSnapshot(); const order:any=snap.orders.find((o:any)=>o.tableId===primaryTableId && !['completed','cancelled'].includes(o.status)); if(!order) return fail('No active order to merge.'); return ok(order) },
@@ -1200,6 +1380,33 @@ export const browserMock: ElectronApi = {
         })),
       })
     },
+    async listSales() {
+      return ok([])
+    },
+    async getSale() {
+      return fail('POS sale not found.')
+    },
+  },
+
+  refunds: {
+    async create(_token: string, input: unknown) {
+      const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      return ok({
+        id: Date.now(),
+        saleId: typeof payload.saleId === 'number' ? payload.saleId : null,
+        orderId: typeof payload.orderId === 'number' ? payload.orderId : null,
+        receiptNo: null,
+        amount: Number(payload.amount) || 0,
+        paymentMethod: 'cash',
+        reason: String(payload.reason ?? ''),
+        createdBy: null,
+        createdByName: 'Demo',
+        createdAt: new Date().toISOString(),
+      })
+    },
+    async list() {
+      return ok([])
+    },
   },
 
   menu: {
@@ -1293,6 +1500,8 @@ export const browserMock: ElectronApi = {
         station: typeof v.station === 'string' && v.station.trim() ? v.station.trim() : 'kitchen',
         taxGroup: typeof v.taxGroup === 'string' && v.taxGroup.trim() ? v.taxGroup.trim() : 'standard',
         recipe: normalizeMockRecipe(v.recipe),
+        variants: normalizeMockVariants(v.variants),
+        optionGroups: normalizeMockOptionGroups(v.optionGroups),
         isAvailable: v.isAvailable !== false,
         isSoldOut: false,
         stockTracked: false,
@@ -1319,6 +1528,8 @@ export const browserMock: ElectronApi = {
       if (typeof v.station === 'string' && v.station.trim()) product.station = v.station.trim()
       if (typeof v.taxGroup === 'string' && v.taxGroup.trim()) product.taxGroup = v.taxGroup.trim()
       if (v.recipe !== undefined) product.recipe = normalizeMockRecipe(v.recipe)
+      if (v.variants !== undefined) product.variants = normalizeMockVariants(v.variants)
+      if (v.optionGroups !== undefined) product.optionGroups = normalizeMockOptionGroups(v.optionGroups)
       if (Number.isFinite(Number(v.price)) && Number(v.price) > 0) product.price = product.basePrice = product.effectivePrice = Number(v.price)
       if (Number.isFinite(Number(v.costPrice))) product.costPrice = Number(v.costPrice)
       if (typeof v.categoryKey === 'string') {

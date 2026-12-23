@@ -23,6 +23,7 @@ export interface PublicUser {
   id: number
   username: string
   fullName: string
+  email?: string | null
   roles: string[]
   isActive: boolean
   origin?: 'branch' | 'head_office'
@@ -44,6 +45,51 @@ export interface DeviceRecord {
   pairedAt: string | null
   lastSeenAt: string | null
   createdAt: string
+}
+
+export interface KitchenLineRecord {
+  id: number
+  name: string
+  quantity: number
+  modifier: string | null
+  status: string
+  sentAt: string | null
+  readyAt: string | null
+  cancelReason: string | null
+  station: string
+}
+
+export interface KitchenTicketRecord {
+  orderId: number
+  orderNo: string
+  tableName: string | null
+  customerName: string | null
+  orderType: string
+  note: string | null
+  createdAt: string
+  lines: KitchenLineRecord[]
+}
+
+export interface OperationsSnapshot {
+  generatedAt: string
+  openOrders: number
+  lateTickets: number
+  occupiedTables: number
+  todaySalesCents: number
+  todayOrderCount: number
+  lowStock: Array<{
+    id: number
+    name: string
+    unit: string
+    stockQty: number
+    reorderLevel: number
+  }>
+  sync: {
+    enabled: boolean
+    connected: boolean
+    pendingCount: number
+    lastError: string | null
+  }
 }
 
 export interface MenuCategory {
@@ -82,6 +128,14 @@ export interface MenuProduct {
   station: string
   taxGroup: string
   recipe: Array<{ inventoryItemId: number; name: string; unit: string; quantity: number }>
+  variants: Array<{ id: number; name: string; priceDelta: number; sortOrder: number }>
+  optionGroups: Array<{
+    id: number
+    name: string
+    minSelect: number
+    maxSelect: number
+    choices: Array<{ id: number; name: string; priceDelta: number }>
+  }>
   isAvailable: boolean
   isSoldOut: boolean
   stockTracked: boolean
@@ -172,6 +226,19 @@ export interface PosSaleRecord {
     modifiers: string[]
     lineTotal: number
   }>
+}
+
+export interface RefundRecord {
+  id: number
+  saleId: number | null
+  orderId: number | null
+  receiptNo: string | null
+  amount: number
+  paymentMethod: string
+  reason: string
+  createdBy: number | null
+  createdByName: string | null
+  createdAt: string
 }
 
 export interface InventoryItemRecord {
@@ -294,7 +361,7 @@ export interface ElectronApi {
     listUsers(token: string): Promise<IpcResult<PublicUser[]>>
     createUser(
       token: string,
-      input: { username: string; fullName: string; password: string; roleKeys: string[] },
+      input: { username: string; fullName: string; email?: string; password: string; roleKeys: string[] },
     ): Promise<IpcResult<PublicUser>>
     setUserActive(
       token: string,
@@ -316,6 +383,11 @@ export interface ElectronApi {
       currentPin: string,
       newPin: string,
     ): Promise<IpcResult<{ changed: boolean }>>
+    unlockUser(
+      targetUserId: number,
+      managerUserId: number,
+      managerPin: string,
+    ): Promise<IpcResult<{ unlocked: boolean; userId: number }>>
   }
   devices: {
     createPairingCode(
@@ -326,8 +398,20 @@ export interface ElectronApi {
     list(token: string): Promise<IpcResult<DeviceRecord[]>>
     revoke(token: string, id: number): Promise<IpcResult<DeviceRecord>>
   }
+  kitchen: {
+    board(token: string): Promise<IpcResult<KitchenTicketRecord[]>>
+    advance(
+      token: string,
+      orderId: number,
+      action: 'start' | 'ready' | 'served' | 'undo',
+    ): Promise<IpcResult<KitchenTicketRecord>>
+  }
+  operations: {
+    snapshot(token: string): Promise<IpcResult<OperationsSnapshot>>
+  }
   rbac: {
     listRoles(token: string): Promise<IpcResult<RoleInfo[]>>
+    assignableRoles(token: string): Promise<IpcResult<RoleInfo[]>>
     listPermissions(token: string): Promise<IpcResult<PermissionInfo[]>>
     assignRole(
       token: string,
@@ -389,11 +473,25 @@ export interface ElectronApi {
     }
     orders: {
       open(token: string, input: unknown): Promise<IpcResult<TableOrderRecord>>
-      advance(token: string, orderId: number, status: string): Promise<IpcResult<TableOrderRecord>>
+      advance(token: string, orderId: number, status: string, reason?: string): Promise<IpcResult<TableOrderRecord>>
       reopen(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
       addLine(token: string, orderId: number, line: unknown): Promise<IpcResult<TableOrderRecord>>
       updateLine(token: string, orderId: number, lineId: number, patch: unknown): Promise<IpcResult<TableOrderRecord>>
       removeLine(token: string, orderId: number, lineId: number): Promise<IpcResult<TableOrderRecord>>
+      sendToKitchen(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
+      sendFromPos(token: string, input: unknown): Promise<IpcResult<TableOrderRecord>>
+      setLineStatus(
+        token: string,
+        orderId: number,
+        lineId: number,
+        status: 'preparing' | 'ready' | 'served',
+      ): Promise<IpcResult<TableOrderRecord>>
+      cancelLine(
+        token: string,
+        orderId: number,
+        lineId: number,
+        reason: string,
+      ): Promise<IpcResult<TableOrderRecord>>
       setNote(token: string, orderId: number, note: string | null): Promise<IpcResult<TableOrderRecord>>
       settle(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
       sendToKds(token: string, orderId: number): Promise<IpcResult<{ ticketId: number; orderNumber: string }>>
@@ -443,6 +541,18 @@ export interface ElectronApi {
   }
   pos: {
     createSale(token: string, input: unknown): Promise<IpcResult<PosSaleRecord>>
+    listSales(token: string, limit?: number): Promise<IpcResult<PosSaleRecord[]>>
+    getSale(token: string, id: number): Promise<IpcResult<PosSaleRecord>>
+  }
+  refunds: {
+    create(
+      token: string,
+      input: { saleId?: number; orderId?: number; amount?: number; reason: string },
+    ): Promise<IpcResult<RefundRecord>>
+    list(
+      token: string,
+      filter?: { saleId?: number; orderId?: number },
+    ): Promise<IpcResult<RefundRecord[]>>
   }
   menu: {
     categories(token?: string | null): Promise<IpcResult<MenuCategory[]>>

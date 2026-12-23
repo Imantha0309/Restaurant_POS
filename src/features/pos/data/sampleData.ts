@@ -38,6 +38,8 @@ export const PRODUCTS: Product[] = [
     categories: ['hot-dishes'],
     tags: ['most-ordered', 'spiced'],
     modifiers: ['Extra cheese', 'Extra spicy'],
+    sizes: [],
+    optionGroups: [],
   },
   {
     id: 'chicken-fried-rice-combo',
@@ -50,6 +52,8 @@ export const PRODUCTS: Product[] = [
     categories: ['hot-dishes'],
     tags: ['most-ordered', 'quick'],
     modifiers: ['Extra egg', 'No onion'],
+    sizes: [],
+    optionGroups: [],
   },
   {
     id: 'devilled-negombo-prawns',
@@ -62,6 +66,8 @@ export const PRODUCTS: Product[] = [
     categories: ['appetizer'],
     tags: ['most-ordered', 'spiced'],
     modifiers: ['Medium spice', 'Extra chilli'],
+    sizes: [],
+    optionGroups: [],
   },
   {
     id: 'ceylon-spiced-iced-coffee',
@@ -74,6 +80,8 @@ export const PRODUCTS: Product[] = [
     categories: ['cold-dishes'],
     tags: ['beverage', 'plant-based'],
     modifiers: ['Less sugar', 'Extra ice'],
+    sizes: [],
+    optionGroups: [],
   },
   {
     id: 'mutton-dum-biriyani',
@@ -86,6 +94,8 @@ export const PRODUCTS: Product[] = [
     categories: ['hot-dishes'],
     tags: ['most-ordered'],
     modifiers: ['Extra gravy', 'Extra raisins'],
+    sizes: [],
+    optionGroups: [],
   },
   {
     id: 'steamed-kithul-wattalappam',
@@ -98,6 +108,8 @@ export const PRODUCTS: Product[] = [
     categories: ['dessert'],
     tags: ['plant-based', 'quick'],
     modifiers: ['Extra kithul drizzle'],
+    sizes: [],
+    optionGroups: [],
   },
 ]
 

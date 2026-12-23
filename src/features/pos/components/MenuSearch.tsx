@@ -31,7 +31,6 @@ export function MenuSearch({
           placeholder="Search dish, item code or shortcut..."
           aria-label="Search menu items"
         />
-        <kbd>Ctrl K</kbd>
       </label>
       {showVoiceButton ? (
         <button

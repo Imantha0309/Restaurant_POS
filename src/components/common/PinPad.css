@@ -1,0 +1,129 @@
+.pin-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.pin-pad-display-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pin-pad-display {
+  flex: 1;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 10px;
+  font-size: 24px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+}
+
+.pin-pad-display:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.pin-pad-clear {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pin-pad-clear:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.pin-pad-clear:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pin-pad-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pin-pad-keys button {
+  min-height: 56px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.pin-pad-keys button:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.pin-pad-keys button:active:not(:disabled) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  transform: scale(0.97);
+}
+
+.pin-pad-keys button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.pin-pad-keys button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pin-pad-keys .pin-pad-submit:not(:disabled) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.pin-pad-keys .pin-pad-submit:hover:not(:disabled) {
+  color: var(--on-primary);
+  filter: brightness(1.08);
+}
+
+.pin-pad-keys .pin-pad-submit:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pin-pad-keys .pin-pad-back {
+  color: var(--text-muted);
+}
+
+@media (max-width: 420px) {
+  .pin-pad-keys button {
+    min-height: 48px;
+    font-size: 18px;
+  }
+  .pin-pad-display {
+    min-height: 48px;
+    font-size: 20px;
+  }
+}

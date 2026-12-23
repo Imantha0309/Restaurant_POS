@@ -1,9 +1,8 @@
 import { AppIcon } from '../../../components/common/AppIcon'
 import { formatLkr } from '../../../utils/currency'
-import type { OrderRecord, OrderStatus } from '../types'
+import type { OrderRecord } from '../types'
 import {
   isTerminalStatus,
-  nextStatus,
   STATUS_TIMELINE,
   statusClass,
   statusTone,
@@ -11,10 +10,12 @@ import {
 
 interface OrderDetailsProps {
   order: OrderRecord | null
-  onStatusChange: (id: string, status: OrderStatus) => void
+  onCancel: (order: OrderRecord) => void
+  onRefund: (order: OrderRecord) => void
+  onReprint: (order: OrderRecord) => void
 }
 
-export function OrderDetails({ order, onStatusChange }: OrderDetailsProps) {
+export function OrderDetails({ order, onCancel, onRefund, onReprint }: OrderDetailsProps) {
   if (!order) {
     return (
       <aside className="orders-card orders-details" aria-label="Order details">
@@ -23,8 +24,9 @@ export function OrderDetails({ order, onStatusChange }: OrderDetailsProps) {
     )
   }
 
-  const advance = nextStatus(order.status)
-  const canCancel = !isTerminalStatus(order.status)
+  const canCancel = order.source === 'table' && !isTerminalStatus(order.status)
+  const canRefund = order.status === 'Completed' && order.totals.payable > 0
+  const canReprint = order.source === 'pos'
   const currentStage = STATUS_TIMELINE.indexOf(order.status)
 
   return (
@@ -126,25 +128,38 @@ export function OrderDetails({ order, onStatusChange }: OrderDetailsProps) {
       {order.note ? <p className="orders-detail-note">{order.note}</p> : null}
 
       <div className="orders-detail-actions">
-        {advance ? (
+        {canReprint ? (
           <button
             type="button"
-            className="orders-primary-button"
-            onClick={() => onStatusChange(order.id, advance)}
+            className="orders-secondary-button"
+            onClick={() => onReprint(order)}
           >
-            <AppIcon name="check" size={14} />
-            {advance === 'Refunded' ? 'Mark Refunded' : `Mark ${advance}`}
+            <AppIcon name="receipt" size={14} />
+            Reprint
+          </button>
+        ) : null}
+        {canRefund ? (
+          <button
+            type="button"
+            className="orders-secondary-button"
+            onClick={() => onRefund(order)}
+          >
+            <AppIcon name="cash" size={14} />
+            Refund
           </button>
         ) : null}
         {canCancel ? (
           <button
             type="button"
             className="orders-secondary-button orders-danger-button"
-            onClick={() => onStatusChange(order.id, 'Cancelled')}
+            onClick={() => onCancel(order)}
           >
             <AppIcon name="close" size={14} />
             Cancel Order
           </button>
+        ) : null}
+        {!canReprint && !canRefund && !canCancel ? (
+          <span className="orders-secondary">No actions left for this order.</span>
         ) : null}
       </div>
     </aside>

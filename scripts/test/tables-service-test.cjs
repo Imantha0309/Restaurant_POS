@@ -4,10 +4,12 @@ const os = require('node:os')
 const path = require('node:path')
 
 const dbModule = require('../../dist-electron/database/index.js')
+const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
 const auth = require('../../dist-electron/services/auth-service.js')
 const tablesService = require('../../dist-electron/services/tables-service.js')
 const reservationsService = require('../../dist-electron/services/reservations-service.js')
 const tableOrdersService = require('../../dist-electron/services/table-orders-service.js')
+const kitchenService = require('../../dist-electron/services/kitchen-service.js')
 
 const results = []
 
@@ -481,6 +483,158 @@ async function main() {
     tableOrdersService.addOrderLine(token, order3.id, { name: 'Soda', unitPrice: 100, quantity: 1, modifier: null })
     expectCode(() => tableOrdersService.splitBill(token, order3.id, { mode: 'custom', splits: [{ customerLabel: 'A', amount: 30 }, { customerLabel: 'B', amount: 30 }] }), 'VALIDATION_ERROR')
   })
+  await test('17. Kitchen line status: send new items only, serve, cancel', () => {
+    const available = tablesService
+      .getTablesSnapshot(token)
+      .tables.find((table) => table.status === 'available')
+    assert.ok(available, 'need an available table')
+    const order = tableOrdersService.openTableOrder(token, {
+      tableId: available.id,
+      customerId: null,
+      reservationId: null,
+      guests: 2,
+      note: 'kitchen status test',
+    })
+    tableOrdersService.addOrderLine(token, order.id, { name: 'Kottu', unitPrice: 200, quantity: 1, modifier: null })
+    tableOrdersService.addOrderLine(token, order.id, { name: 'Juice', unitPrice: 100, quantity: 1, modifier: null })
+
+    let updated = tableOrdersService.sendOrderToKitchen(token, order.id)
+    assert.equal(
+      updated.lines.every((line) => line.kitchenStatus === 'sent'),
+      true,
+      'all new lines are sent',
+    )
+    expectCode(() => tableOrdersService.sendOrderToKitchen(token, order.id), 'VALIDATION_ERROR')
+
+    tableOrdersService.addOrderLine(token, order.id, { name: 'Cake', unitPrice: 50, quantity: 1, modifier: null })
+    updated = tableOrdersService.sendOrderToKitchen(token, order.id)
+    assert.equal(
+      updated.lines.filter((line) => line.kitchenStatus === 'sent').length,
+      3,
+      'a second send marks only the new line',
+    )
+
+    const line = updated.lines[0]
+    expectCode(
+      () => tableOrdersService.updateOrderLine(token, order.id, line.id, { quantity: 2 }),
+      'VALIDATION_ERROR',
+    )
+
+    updated = tableOrdersService.setOrderLineKitchenStatus(token, order.id, line.id, 'preparing')
+    assert.equal(updated.status, 'preparing', 'the order follows the kitchen')
+    updated = tableOrdersService.setOrderLineKitchenStatus(token, order.id, line.id, 'ready')
+    for (const other of updated.lines.filter((item) => item.kitchenStatus === 'sent')) {
+      updated = tableOrdersService.setOrderLineKitchenStatus(token, order.id, other.id, 'ready')
+    }
+    assert.equal(updated.status, 'ready', 'the order is ready when every line is ready')
+
+    auth.createUser(
+      {
+        username: 'tables_waiter',
+        fullName: 'Tables Waiter',
+        password: 'WaiterPass123!',
+        roleKeys: ['waiter'],
+      },
+      auth.validateSession(token),
+    )
+    const waiterToken = auth.login('tables_waiter', 'WaiterPass123!').token
+    updated = tableOrdersService.setOrderLineKitchenStatus(waiterToken, order.id, line.id, 'served')
+    assert.equal(
+      updated.lines.find((item) => item.id === line.id).kitchenStatus,
+      'served',
+      'the waiter marks food served',
+    )
+    expectCode(
+      () => tableOrdersService.cancelOrderLine(waiterToken, order.id, line.id, 'Wrong dish'),
+      'FORBIDDEN',
+    )
+
+    updated = tableOrdersService.cancelOrderLine(token, order.id, line.id, 'Wrong dish')
+    const cancelled = updated.lines.find((item) => item.id === line.id)
+    assert.equal(cancelled.kitchenStatus, 'cancelled')
+    assert.equal(cancelled.cancelReason, 'Wrong dish')
+  })
+
+  await test('18. Kitchen board shows sent lines and moves a ticket together', () => {
+    const actor = auth.validateSession(token)
+    const available = tablesService
+      .getTablesSnapshot(token)
+      .tables.find((table) => table.status === 'available')
+    assert.ok(available, 'need an available table')
+    const order = tableOrdersService.openTableOrder(token, {
+      tableId: available.id,
+      customerId: null,
+      reservationId: null,
+      guests: 2,
+      note: 'allergy: peanuts',
+    })
+    tableOrdersService.addOrderLine(token, order.id, { name: 'Fried Rice', unitPrice: 300, quantity: 2, modifier: 'No egg' })
+    tableOrdersService.addOrderLine(token, order.id, { name: 'Iced Tea', unitPrice: 120, quantity: 1, modifier: null })
+
+    assert.equal(
+      kitchenService.getKitchenBoard(actor).some((ticket) => ticket.orderId === order.id),
+      false,
+      'an unsent order is not on the board',
+    )
+
+    tableOrdersService.sendOrderToKitchen(token, order.id)
+    let ticket = kitchenService.getKitchenBoard(actor).find((item) => item.orderId === order.id)
+    assert.ok(ticket, 'the sent order appears')
+    assert.equal(ticket.lines.length, 2)
+    assert.equal(ticket.note, 'allergy: peanuts')
+    assert.equal(ticket.tableName, available.number)
+
+    kitchenService.advanceKitchenTicket(token, order.id, 'start')
+    ticket = kitchenService.getKitchenBoard(actor).find((item) => item.orderId === order.id)
+    assert.equal(ticket.lines.every((line) => line.status === 'preparing'), true)
+
+    kitchenService.advanceKitchenTicket(token, order.id, 'ready')
+    ticket = kitchenService.getKitchenBoard(actor).find((item) => item.orderId === order.id)
+    assert.equal(ticket.lines.every((line) => line.status === 'ready'), true)
+
+    kitchenService.advanceKitchenTicket(token, order.id, 'undo')
+    ticket = kitchenService.getKitchenBoard(actor).find((item) => item.orderId === order.id)
+    assert.equal(ticket.lines.every((line) => line.status === 'preparing'), true, 'undo steps back')
+
+    expectCode(() => kitchenService.advanceKitchenTicket(token, order.id, 'bogus'), 'VALIDATION_ERROR')
+  })
+
+  await test('19. A POS kitchen ticket is served and closed from the KDS', () => {
+    const actor = auth.validateSession(token)
+    const created = tableOrdersService.sendPosOrderToKitchen(token, {
+      orderType: 'takeaway',
+      lines: [
+        { name: 'Fried Rice', unitPrice: 300, quantity: 2, station: 'kitchen' },
+        { name: 'Iced Tea', unitPrice: 120, quantity: 1, station: 'bar' },
+      ],
+    })
+    assert.equal(created.isKitchenTicket, true)
+    assert.equal(created.tableId, null)
+    assert.equal(
+      created.lines.every((line) => line.kitchenStatus === 'sent'),
+      true,
+      'ticket lines arrive already sent',
+    )
+
+    const board = kitchenService.getKitchenBoard(actor).find((ticket) => ticket.orderId === created.id)
+    assert.ok(board, 'the POS ticket appears on the kitchen board')
+    assert.equal(board.lines.length, 2)
+
+    kitchenService.advanceKitchenTicket(token, created.id, 'start')
+    kitchenService.advanceKitchenTicket(token, created.id, 'ready')
+    kitchenService.advanceKitchenTicket(token, created.id, 'served')
+    assert.equal(
+      sqliteAdapter.queryOne('SELECT status FROM table_orders WHERE id = ?', [created.id]).status,
+      'completed',
+      'a POS kitchen ticket is closed when served',
+    )
+    assert.equal(
+      kitchenService.getKitchenBoard(actor).find((ticket) => ticket.orderId === created.id),
+      undefined,
+      'it leaves the board',
+    )
+  })
+
   dbModule.closeDatabase()
 
   const failed = results.filter((result) => !result.ok)

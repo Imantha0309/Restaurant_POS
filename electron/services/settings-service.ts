@@ -30,6 +30,9 @@ export const DEFAULT_SETTINGS: SettingsMap = {
   'printer.receiptName': '',
   'printer.receiptFooter': '',
   'security.idleLockMinutes': 5,
+  'security.pinLoginUserId': 0,
+  'kitchen.warnMinutes': 5,
+  'kitchen.lateMinutes': 15,
 }
 
 const ALLOWED = new Set(Object.keys(DEFAULT_SETTINGS))
@@ -107,6 +110,23 @@ function validate(key: string, value: unknown): void {
         throw new AppError(
           'VALIDATION_ERROR',
           'Idle lock must be a whole number of minutes between 1 and 120.',
+        )
+      }
+      break
+    case 'security.pinLoginUserId':
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'The PIN sign-in account must be a user id, or 0 for asking each time.',
+        )
+      }
+      break
+    case 'kitchen.warnMinutes':
+    case 'kitchen.lateMinutes':
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 120) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Kitchen timer limits must be whole minutes between 1 and 120.',
         )
       }
       break

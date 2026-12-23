@@ -36,7 +36,7 @@ export function RecallDialog({ open, orders, onClose, onRecall, onDelete }: Reca
                 <article key={order.id} className="pos-held-item">
                   <div className="pos-held-meta">
                     <strong>{order.label}</strong>
-                    <span>{order.orderType} · {order.paymentMethod} · {formatLkr(orderTotal(order))}</span>
+                    <span>{order.orderType} · {order.paymentMethod} · {formatLkr(orderTotal(order))}{order.createdBy ? ` · by ${order.createdBy}` : ''}</span>
                   </div>
                   <div className="pos-held-actions">
                     <button type="button" className="pos-dialog-btn primary" onClick={() => onRecall(order)}>Recall</button>

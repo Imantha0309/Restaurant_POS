@@ -383,6 +383,21 @@
   color: var(--text-muted);
 }
 
+.add-menu-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-left: 3px solid var(--primary-soft);
+  border-radius: 6px;
+  background: var(--surface-alt, var(--bg));
+}
+
+.add-menu-option-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .add-menu-image-row > .add-menu-field {
   flex: 1 1 240px;
 }

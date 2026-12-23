@@ -270,6 +270,11 @@ export function TableDetails({
                           <small>
                             {line.quantity} x {formatCurrency(line.unitPrice)}
                           </small>
+                          {line.kitchenStatus && line.kitchenStatus !== 'new' ? (
+                            <small className={`tables-kitchen-badge is-${line.kitchenStatus}`}>
+                              {line.kitchenStatus}
+                            </small>
+                          ) : null}
                         </span>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           {activeOrder && canOperate ? (

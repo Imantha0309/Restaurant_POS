@@ -92,6 +92,12 @@ interface OrderLineRow {
   modifier: string | null
   image_ref: string | null
   sort_order: number
+  kitchen_status: string
+  sent_at: string | null
+  ready_at: string | null
+  served_at: string | null
+  cancel_reason: string | null
+  station: string
 }
 
 interface OrderRow {
@@ -112,6 +118,7 @@ interface OrderRow {
   tax_amount_cents: number
   note: string | null
   is_split: number
+  is_kitchen_ticket?: number
   merged_into_order_id: number | null
   created_at: string
   bill_printed_at: string | null
@@ -405,6 +412,12 @@ function toOrderLine(row: OrderLineRow): OrderLineRecord {
     modifier: row.modifier,
     imageRef: row.image_ref,
     sortOrder: row.sort_order,
+    kitchenStatus: (row.kitchen_status ?? 'new') as OrderLineRecord['kitchenStatus'],
+    sentAt: row.sent_at,
+    readyAt: row.ready_at,
+    servedAt: row.served_at,
+    cancelReason: row.cancel_reason,
+    station: row.station ?? 'kitchen',
   }
 }
 
@@ -427,6 +440,7 @@ function toOrder(row: OrderRow, lines: OrderLineRecord[]): TableOrderRecord {
     taxAmount: toRupees(row.tax_amount_cents),
     note: row.note,
     isSplit: row.is_split === 1,
+    isKitchenTicket: row.is_kitchen_ticket === 1,
     mergedIntoOrderId: row.merged_into_order_id,
     createdAt: row.created_at,
     billPrintedAt: row.bill_printed_at,

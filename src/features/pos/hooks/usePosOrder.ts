@@ -1,46 +1,48 @@
 import { useCallback, useMemo, useState } from 'react'
 
+import {
+  computeTotals,
+  toCents,
+  toRupees,
+  type BillingRates,
+} from '../../../../electron/shared/billing'
 import type { BillTotals, OrderLine, Product } from '../types'
 
-export interface PosBillingConfig {
-  taxEnabled: boolean
-  taxRate: number // percent 0-100
-  serviceChargeEnabled: boolean
-  serviceChargeRate: number // percent 0-100
-  cashRounding: 'none' | 'up' | 'down' | 'nearest'
-  loyaltyRewardRate: number // decimal 0-1
+export interface LineSelection {
+  variantId?: number
+  optionChoiceIds: number[]
 }
 
-const DEFAULT_BILLING: PosBillingConfig = {
-  taxEnabled: true,
-  taxRate: 8,
-  serviceChargeEnabled: true,
-  serviceChargeRate: 10,
+const DEFAULT_RATES: BillingRates = {
+  serviceChargeEnabled: false,
+  serviceChargeRate: 0,
+  taxEnabled: false,
+  taxRate: 0,
   cashRounding: 'none',
-  loyaltyRewardRate: 0,
 }
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
-}
-
-function applyCashRounding(value: number, mode: PosBillingConfig['cashRounding']): number {
-  if (mode === 'up') return Math.ceil(value)
-  if (mode === 'down') return Math.floor(value)
-  if (mode === 'nearest') return Math.round(value)
-  return round2(value)
-}
-
-function lineId(product: Product): string {
-  return `${product.id}:${product.modifiers[0] ?? 'standard'}`
-}
-
-export function usePosOrder(billing?: Partial<PosBillingConfig>) {
+export function usePosOrder(billing?: Partial<BillingRates>) {
   const [lines, setLines] = useState<OrderLine[]>([])
-  const config: PosBillingConfig = { ...DEFAULT_BILLING, ...billing }
+  const config = useMemo<BillingRates>(() => ({ ...DEFAULT_RATES, ...billing }), [billing])
 
-  const addProduct = useCallback((product: Product) => {
-    const id = lineId(product)
+  const addProduct = useCallback((product: Product, selection?: LineSelection) => {
+    const variant =
+      selection?.variantId === undefined
+        ? undefined
+        : product.sizes.find((size) => size.id === selection.variantId)
+    const choiceIds = new Set(selection?.optionChoiceIds ?? [])
+    const options = product.optionGroups.flatMap((group) =>
+      group.choices.filter((choice) => choiceIds.has(choice.id)),
+    )
+    const labels = [...(variant ? [variant.name] : []), ...options.map((choice) => choice.name)]
+    const unitPrice = toRupees(
+      toCents(product.price) +
+        toCents(variant?.priceDelta ?? 0) +
+        options.reduce((sum, choice) => sum + toCents(choice.priceDelta), 0),
+    )
+    const id = `${product.id}:${selection?.variantId ?? 'base'}:${[...choiceIds]
+      .sort((a, b) => a - b)
+      .join('_')}:${product.modifiers[0] ?? 'standard'}`
     setLines((current) => {
       const existing = current.find((line) => line.id === id)
       if (existing) {
@@ -54,10 +56,12 @@ export function usePosOrder(billing?: Partial<PosBillingConfig>) {
           id,
           productId: product.id,
           name: product.name,
-          unitPrice: product.price,
+          unitPrice,
           quantity: 1,
-          modifiers: product.modifiers.slice(0, 1),
+          modifiers: labels.length > 0 ? labels : product.modifiers.slice(0, 1),
           image: product.image,
+          variantId: selection?.variantId,
+          optionChoiceIds: [...choiceIds],
         },
       ]
     })
@@ -108,6 +112,8 @@ export function usePosOrder(billing?: Partial<PosBillingConfig>) {
         categories: ['custom-item'],
         tags: ['quick'],
         modifiers: [],
+        sizes: [],
+        optionGroups: [],
       })
     },
     [addProduct],
@@ -118,17 +124,20 @@ export function usePosOrder(billing?: Partial<PosBillingConfig>) {
     [lines],
   )
 
+  // The same engine as the main process; this is only what the screen shows.
   const totals = useMemo<BillTotals>(() => {
-    const subtotal = round2(
-      lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0),
+    const computed = computeTotals(
+      lines.map((line) => ({ unitPriceCents: toCents(line.unitPrice), quantity: line.quantity })),
+      config,
     )
-    const serviceCharge = config.serviceChargeEnabled ? round2(subtotal * (config.serviceChargeRate / 100)) : 0
-    const governmentTax = config.taxEnabled ? round2(subtotal * (config.taxRate / 100)) : 0
-    const loyaltyReward = round2(subtotal * config.loyaltyRewardRate)
-    const rawPayable = subtotal + serviceCharge + governmentTax - loyaltyReward
-    const payable = applyCashRounding(Math.max(0, rawPayable), config.cashRounding)
-    return { subtotal, serviceCharge, governmentTax, loyaltyReward, payable: round2(payable) }
-  }, [lines, config.cashRounding, config.loyaltyRewardRate, config.serviceChargeEnabled, config.serviceChargeRate, config.taxEnabled, config.taxRate])
+    return {
+      subtotal: toRupees(computed.subtotalCents),
+      serviceCharge: toRupees(computed.serviceChargeCents),
+      governmentTax: toRupees(computed.taxCents),
+      loyaltyReward: toRupees(computed.discountCents),
+      payable: toRupees(computed.totalCents),
+    }
+  }, [lines, config])
 
   const replaceLines = useCallback((nextLines: OrderLine[]) => {
     setLines(nextLines.map((line) => ({ ...line, modifiers: [...line.modifiers] })))

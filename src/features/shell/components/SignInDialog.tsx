@@ -1,6 +1,7 @@
 import { useActionState, useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { AppIcon } from '../../../components/common/AppIcon'
+import { PinPad } from '../../../components/common/PinPad'
 import type { PinUser } from '../../../types/electron-api'
 
 interface SignInDialogProps {
@@ -14,9 +15,10 @@ interface SignInDialogProps {
   /** The screen locked itself: the dialog cannot be dismissed until sign-in. */
   locked?: boolean
   initialMethod?: 'password' | 'pin'
+  /** When set, the PIN pad signs in to this account without a user-selection step. */
+  pinLoginUserId?: number
 }
 
-const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const
 const PIN_MIN_LENGTH = 4
 const PIN_MAX_LENGTH = 6
 
@@ -30,6 +32,7 @@ export function SignInDialog({
   onClose,
   locked = false,
   initialMethod = 'password',
+  pinLoginUserId = 0,
 }: SignInDialogProps) {
   const [mode, setMode] = useState<'login' | 'setup'>('login')
   const [method, setMethod] = useState<'password' | 'pin'>(locked ? 'pin' : initialMethod)
@@ -45,22 +48,26 @@ export function SignInDialog({
   const [pinBusy, setPinBusy] = useState(false)
   const [pinError, setPinError] = useState<string | null>(null)
   const [pinChangeFrom, setPinChangeFrom] = useState<string | null>(null)
+  const [pinChangeStage, setPinChangeStage] = useState<'new' | 'confirm'>('new')
   const [newPin, setNewPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
+  const pinSubmitting = useRef(false)
 
-  const close = useEffectEvent(() => {
-    if (!locked) onClose()
+  const handleEscape = useEffectEvent(() => {
+    const pinBeingTyped =
+      method === 'pin' && (pin.length > 0 || newPin.length > 0 || confirmPin.length > 0)
+    // Escape clears a typed PIN first; a locked screen never closes.
+    if (!pinBeingTyped && !locked) onClose()
   })
 
   useEffect(() => {
     firstField.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {
-      // A locked screen must not be dismissible with Escape.
-      if (event.key === 'Escape' && !locked) close()
+      if (event.key === 'Escape') handleEscape()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [locked])
+  }, [])
 
   const [localError, submit, busy] = useActionState(async () => {
     try {
@@ -76,40 +83,58 @@ export function SignInDialog({
     }
   }, null)
 
-  const openPinMode = async () => {
+  const ensurePinUsers = async () => {
+    try {
+      const users = pinUsers ?? (await onListPinUsers())
+      if (pinUsers === null) setPinUsers(users)
+      if (pinLoginUserId > 0) {
+        const configured = users.find((user) => user.id === pinLoginUserId && user.hasPin)
+        if (configured) setSelectedUser(configured)
+      }
+    } catch (cause) {
+      setPinError(cause instanceof Error ? cause.message : 'Unable to load users.')
+    }
+  }
+
+  const openPinMode = () => {
     setMethod('pin')
     setPinError(null)
     setSelectedUser(null)
     setPin('')
-    if (pinUsers === null) {
-      try {
-        setPinUsers(await onListPinUsers())
-      } catch (cause) {
-        setPinError(cause instanceof Error ? cause.message : 'Unable to load users.')
-      }
-    }
+    void ensurePinUsers()
   }
 
-  const pressKey = (key: string) => {
-    if (key === 'clear') {
-      setPin('')
-      return
+  // The locked screen opens straight in PIN mode, so load the users without a click.
+  useEffect(() => {
+    if (method !== 'pin' || pinUsers !== null) return
+    let active = true
+    onListPinUsers()
+      .then((users) => {
+        if (!active) return
+        setPinUsers(users)
+        if (pinLoginUserId > 0) {
+          const configured = users.find((user) => user.id === pinLoginUserId && user.hasPin)
+          if (configured) setSelectedUser(configured)
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) setPinError(cause instanceof Error ? cause.message : 'Unable to load users.')
+      })
+    return () => {
+      active = false
     }
-    if (key === 'back') {
-      setPin((current) => current.slice(0, -1))
-      return
-    }
-    setPin((current) => (current.length >= PIN_MAX_LENGTH ? current : current + key))
-  }
+  }, [method, pinUsers, onListPinUsers, pinLoginUserId])
 
   const submitPin = async () => {
-    if (!selectedUser || pin.length < PIN_MIN_LENGTH) return
+    if (pinSubmitting.current || !selectedUser || pin.length < PIN_MIN_LENGTH) return
+    pinSubmitting.current = true
     setPinBusy(true)
     setPinError(null)
     try {
       const session = await onLoginPin(selectedUser.id, pin)
       if (session.mustChangePin) {
         setPinChangeFrom(pin)
+        setPinChangeStage('new')
         setPin('')
         setNewPin('')
         setConfirmPin('')
@@ -120,12 +145,13 @@ export function SignInDialog({
       setPinError(cause instanceof Error ? cause.message : 'Unable to sign in.')
       setPin('')
     } finally {
+      pinSubmitting.current = false
       setPinBusy(false)
     }
   }
 
   const submitNewPin = async () => {
-    if (!pinChangeFrom) return
+    if (pinSubmitting.current || !pinChangeFrom) return
     if (newPin.length < PIN_MIN_LENGTH) {
       setPinError(`The new PIN must be at least ${PIN_MIN_LENGTH} digits.`)
       return
@@ -134,6 +160,7 @@ export function SignInDialog({
       setPinError('The new PINs do not match.')
       return
     }
+    pinSubmitting.current = true
     setPinBusy(true)
     setPinError(null)
     try {
@@ -142,6 +169,7 @@ export function SignInDialog({
     } catch (cause) {
       setPinError(cause instanceof Error ? cause.message : 'Unable to change the PIN.')
     } finally {
+      pinSubmitting.current = false
       setPinBusy(false)
     }
   }
@@ -153,36 +181,55 @@ export function SignInDialog({
       <p className="shell-auth-pin-title">
         Set a new PIN{selectedUser ? ` for ${selectedUser.fullName}` : ''}
       </p>
-      <label>
-        <span>New PIN</span>
-        <input
-          type="password"
-          inputMode="numeric"
+      <div className="shell-auth-pin-steps">
+        <span className={pinChangeStage === 'new' ? 'is-active' : ''}>
+          New PIN{pinChangeStage === 'new' && newPin.length > 0 ? ` (${newPin.length})` : ''}
+        </span>
+        <span className={pinChangeStage === 'confirm' ? 'is-active' : ''}>
+          Confirm{pinChangeStage === 'confirm' && confirmPin.length > 0 ? ` (${confirmPin.length})` : ''}
+        </span>
+      </div>
+      {pinChangeStage === 'new' ? (
+        <PinPad
           value={newPin}
+          onChange={setNewPin}
+          minLength={PIN_MIN_LENGTH}
           maxLength={PIN_MAX_LENGTH}
-          onChange={(event) => setNewPin(event.target.value.replace(/\D/g, ''))}
-          placeholder={`${PIN_MIN_LENGTH}-${PIN_MAX_LENGTH} digits`}
+          label="new PIN"
+          autoFocus
+          onSubmit={() => {
+            if (newPin.length >= PIN_MIN_LENGTH) setPinChangeStage('confirm')
+          }}
         />
-      </label>
-      <label>
-        <span>Confirm PIN</span>
-        <input
-          type="password"
-          inputMode="numeric"
-          value={confirmPin}
-          maxLength={PIN_MAX_LENGTH}
-          onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, ''))}
-          placeholder="Repeat the new PIN"
-        />
-      </label>
+      ) : (
+        <>
+          <PinPad
+            value={confirmPin}
+            onChange={setConfirmPin}
+            minLength={PIN_MIN_LENGTH}
+            maxLength={PIN_MAX_LENGTH}
+            label="confirm PIN"
+            autoFocus
+            onSubmit={submitNewPin}
+            disabled={pinBusy}
+          />
+          <button
+            type="button"
+            className="shell-auth-back"
+            onClick={() => {
+              setPinChangeStage('new')
+              setConfirmPin('')
+            }}
+          >
+            ← Back
+          </button>
+        </>
+      )}
       {shownError ? (
         <p className="shell-auth-error" role="alert">
           {shownError}
         </p>
       ) : null}
-      <button type="button" onClick={submitNewPin} disabled={pinBusy}>
-        {pinBusy ? 'Please wait…' : 'Save new PIN'}
-      </button>
     </div>
   ) : selectedUser === null ? (
     <div className="shell-auth-users">
@@ -229,29 +276,21 @@ export function SignInDialog({
       >
         ← {selectedUser.fullName}
       </button>
-      <div className="shell-auth-pin-display" aria-label="PIN">
-        {pin.length > 0 ? '•'.repeat(pin.length) : 'Enter PIN'}
-      </div>
       {shownError ? (
         <p className="shell-auth-error" role="alert">
           {shownError}
         </p>
       ) : null}
-      <div className="shell-auth-keypad">
-        {KEYPAD.map((key) => (
-          <button key={key} type="button" onClick={() => pressKey(key)}>
-            {key === 'clear' ? 'Clear' : key === 'back' ? '⌫' : key}
-          </button>
-        ))}
-      </div>
-      <button
-        type="button"
-        className="shell-auth-pin-submit"
-        onClick={submitPin}
-        disabled={pinBusy || pin.length < PIN_MIN_LENGTH}
-      >
-        {pinBusy ? 'Please wait…' : 'Sign in'}
-      </button>
+      <PinPad
+        value={pin}
+        onChange={setPin}
+        onSubmit={submitPin}
+        minLength={PIN_MIN_LENGTH}
+        maxLength={PIN_MAX_LENGTH}
+        label="PIN"
+        autoFocus
+        disabled={pinBusy}
+      />
     </div>
   )
 

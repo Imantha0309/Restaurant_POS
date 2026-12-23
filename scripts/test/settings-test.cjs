@@ -211,6 +211,22 @@ async function main() {
     assert.equal(settings.getSettings()['restaurant.name'], 'Lagoon Kitchen')
   })
 
+  await test('11. The PIN sign-in account must be a valid user id', () => {
+    for (const bad of [-1, 'one', 1.5]) {
+      expectCode(
+        () => settings.updateSettings({ 'security.pinLoginUserId': bad }, ownerIdentity),
+        'VALIDATION_ERROR',
+      )
+    }
+    assert.equal(
+      settings.updateSettings({ 'security.pinLoginUserId': 3 }, ownerIdentity)[
+        'security.pinLoginUserId'
+      ],
+      3,
+    )
+    settings.updateSettings({ 'security.pinLoginUserId': 0 }, ownerIdentity)
+  })
+
   dbModule.closeDatabase()
 
   console.log('\nSettings test results')

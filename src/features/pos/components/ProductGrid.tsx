@@ -21,7 +21,12 @@ export function ProductGrid({ products, onAdd }: ProductGridProps) {
   return (
     <div className="product-grid">
       {products.map((product) => (
-        <ProductCard key={product.id} product={product} onAdd={onAdd} />
+        <ProductCard
+          key={product.id}
+          product={product}
+          onAdd={onAdd}
+          isSoldOut={product.isSoldOut === true}
+        />
       ))}
     </div>
   )

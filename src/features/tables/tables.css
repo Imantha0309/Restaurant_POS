@@ -2294,3 +2294,22 @@
 .tables-segmented { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .tables-segmented-button { padding: 7px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
 .tables-segmented-button.is-active { background: var(--primary-soft, #eef4ff); border-color: var(--primary, #3b82f6); color: var(--primary, #3b82f6); }
+
+/* Kitchen status of an order line, shown on the waiter screen. */
+.tables-kitchen-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-alt, var(--bg));
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tables-kitchen-badge.is-sent { background: var(--info-soft); color: var(--info); }
+.tables-kitchen-badge.is-preparing { background: var(--warning-soft); color: var(--warning); }
+.tables-kitchen-badge.is-ready { background: var(--success-soft); color: var(--success); }
+.tables-kitchen-badge.is-served { background: var(--primary-soft); color: var(--primary); }
+.tables-kitchen-badge.is-cancelled { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; }

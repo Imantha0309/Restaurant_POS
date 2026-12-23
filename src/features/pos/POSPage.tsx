@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import { getElectronApi, unwrap } from '../../services/ipc'
 import type { PosSaleRecord } from '../../types/electron-api'
 import { formatLkr } from '../../utils/currency'
+import { ratesFromSettings } from '../../../electron/shared/billing'
 import { settingString } from '../shell/hooks/useAppSettings'
 import type { DeviceStatuses } from '../shell/hooks/useDeviceStatus'
 import {
@@ -22,6 +23,7 @@ import {
   useDeliveryPlatformSelection,
 } from './components'
 import { CheckoutDialog, type CheckoutPayload } from './components/CheckoutDialog'
+import { ProductOptionsDialog } from './components/ProductOptionsDialog'
 import { RecallDialog } from './components/RecallDialog'
 import { FILTER_CHIPS } from './data/sampleData'
 import { filterProducts } from './filterProducts'
@@ -29,12 +31,14 @@ import { archiveBill, findArchivedBill } from './bill-archive'
 import { usePosOrder } from './hooks/usePosOrder'
 import { usePosUi } from './hooks/usePosUi'
 import { useProductCatalog } from './hooks/useProductCatalog'
-import type { CategoryKey, HeldOrder, QuickServeItem } from './types'
+import type { CategoryKey, HeldOrder, Product, QuickServeItem } from './types'
 
 interface POSPageProps {
   token?: string | null
   settings?: Record<string, unknown>
   devices: DeviceStatuses
+  cashierName?: string
+  registerBeforeSignOut?: (handler: (() => void) | null) => void
 }
 
 const HELD_ORDERS_KEY = 'lankaserve.pos.held-orders'
@@ -63,24 +67,8 @@ function createHeldLabel(orderType: string, count: number) {
   return `${orderType} · ${count} item${count === 1 ? '' : 's'} · ${time}`
 }
 
-function boolSetting(settings: Record<string, unknown>, key: string, fallback: boolean): boolean {
-  return typeof settings[key] === 'boolean' ? (settings[key] as boolean) : fallback
-}
-function numSetting(settings: Record<string, unknown>, key: string, fallback: number): number {
-  return typeof settings[key] === 'number' && Number.isFinite(settings[key] as number) ? (settings[key] as number) : fallback
-}
-
-export function POSPage({ token = null, settings = {}, devices }: POSPageProps) {
-  const billing = {
-    taxEnabled: boolSetting(settings, 'billing.taxEnabled', true),
-    taxRate: numSetting(settings, 'billing.taxRate', 8),
-    serviceChargeEnabled: boolSetting(settings, 'billing.serviceChargeEnabled', true),
-    serviceChargeRate: numSetting(settings, 'billing.serviceChargeRate', 10),
-    cashRounding: (['none', 'up', 'down', 'nearest'].includes(String(settings['billing.cashRounding']))
-      ? String(settings['billing.cashRounding'])
-      : 'none') as 'none' | 'up' | 'down' | 'nearest',
-    loyaltyRewardRate: 0,
-  }
+export function POSPage({ token = null, settings = {}, devices, cashierName = '', registerBeforeSignOut }: POSPageProps) {
+  const billing = useMemo(() => ratesFromSettings(settings), [settings])
   const order = usePosOrder(billing)
   const ui = usePosUi()
   const { products, categories: menuCategories } = useProductCatalog(token)
@@ -96,7 +84,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
   const quickServeItems = useMemo<QuickServeItem[]>(
     () =>
       products
-        .filter((product) => product.tags.includes('quick'))
+        .filter((product) => product.tags.includes('quick') && product.isSoldOut !== true)
         .slice(0, 4)
         .map((product, index) => ({
           id: product.id,
@@ -114,6 +102,8 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
   const { selectedPlatform, selectPlatform } = useDeliveryPlatformSelection()
 
   const [heldOrders, setHeldOrders] = useState<HeldOrder[]>(readHeldOrders)
+  const [choosingProduct, setChoosingProduct] = useState<Product | null>(null)
+  const [sentLineIds, setSentLineIds] = useState<Set<string>>(() => new Set())
   const [recallOpen, setRecallOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [completedSale, setCompletedSale] = useState<PosSaleRecord | null>(null)
@@ -195,6 +185,49 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
 
 
 
+  const addProductToOrder = (product: Product) => {
+    if (product.sizes.length > 0 || product.optionGroups.length > 0) {
+      setChoosingProduct(product)
+      return
+    }
+    order.addProduct(product)
+  }
+
+  const unsentLines = order.lines.filter((line) => !sentLineIds.has(line.id))
+
+  const sendToKitchen = async () => {
+    if (!token) {
+      setNotice('Sign in to send items to the kitchen.')
+      return
+    }
+    if (unsentLines.length === 0) {
+      setNotice('Everything in this order was already sent.')
+      return
+    }
+    try {
+      const ticket = unwrap(
+        await getElectronApi().tables.orders.sendFromPos(token, {
+          orderType: ui.orderType,
+          lines: unsentLines.map((line) => ({
+            name: line.name,
+            unitPrice: line.unitPrice,
+            quantity: line.quantity,
+            modifier: line.modifiers.join(', ') || null,
+            station: 'kitchen',
+          })),
+        }),
+      )
+      setSentLineIds(
+        (current) => new Set([...current, ...unsentLines.map((line) => line.id)]),
+      )
+      setNotice(
+        `Sent ${unsentLines.length} item${unsentLines.length === 1 ? '' : 's'} to the kitchen (${ticket.orderNo}).`,
+      )
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'Unable to send to the kitchen.')
+    }
+  }
+
   const holdCurrentOrder = (source: 'hold' | 'save') => {
     if (order.lines.length === 0) {
       setNotice('No items to hold.')
@@ -207,11 +240,23 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
       paymentMethod: ui.paymentMethod,
       lines: order.lines.map((line) => ({ ...line, modifiers: [...line.modifiers] })),
       createdAt: new Date().toISOString(),
+      createdBy: cashierName || 'Unknown',
     }
     setHeldOrders((current) => [entry, ...current])
     order.clearOrder()
+    setSentLineIds(new Set())
     setNotice(source === 'save' ? 'Order saved to held tickets.' : 'Order moved to held tickets.')
   }
+
+  // Switching user or locking the terminal must never lose an unfinished order.
+  const holdOnSignOut = useEffectEvent(() => {
+    if (order.lines.length > 0) holdCurrentOrder('hold')
+  })
+
+  useEffect(() => {
+    registerBeforeSignOut?.(() => holdOnSignOut())
+    return () => registerBeforeSignOut?.(null)
+  }, [registerBeforeSignOut])
 
   const handleRecall = (held: HeldOrder) => {
     if (order.lines.length > 0) {
@@ -219,6 +264,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
       if (!ok) return
     }
     order.replaceLines(held.lines)
+    setSentLineIds(new Set())
     ui.setOrderType(held.orderType)
     ui.setPaymentMethod(held.paymentMethod)
     setHeldOrders((current) => current.filter((item) => item.id !== held.id))
@@ -238,6 +284,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
     const ok = window.confirm('Void the current order? This will clear all items.')
     if (!ok) return
     order.clearOrder()
+    setSentLineIds(new Set())
     setNotice('Current order voided.')
   }
 
@@ -246,6 +293,7 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
     const ok = window.confirm('Clear all items from the current order?')
     if (!ok) return
     order.clearOrder()
+    setSentLineIds(new Set())
     setNotice('Order cleared.')
   }
 
@@ -267,12 +315,15 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
         unitPrice: line.unitPrice,
         quantity: line.quantity,
         modifiers: line.modifiers,
+        variantId: line.variantId,
+        optionChoiceIds: line.optionChoiceIds ?? [],
       })),
     })
     const sale = unwrap(result)
     archiveBill(sale)
     setCompletedSale(sale)
     order.clearOrder()
+    setSentLineIds(new Set())
     setCheckoutOpen(false)
     setNotice(`Payment completed. Receipt ${sale.receiptNo}`)
   }
@@ -338,10 +389,6 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
             categories={categoryOptions}
             activeCategory={ui.category}
             onCategoryChange={ui.setCategory}
-            chips={FILTER_CHIPS}
-            activeChip={ui.activeChip}
-            onChipChange={ui.setActiveChip}
-            aria-label="Category filter"
           />
 
           <main className="pos-menu-pane">
@@ -352,7 +399,24 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
               </div>
             </div>
 
-            <ProductGrid products={filteredProducts} onAdd={order.addProduct} />
+            <div className="pos-filter-row" role="group" aria-label="Quick filters">
+              {FILTER_CHIPS.map((chip) => {
+                const active = ui.activeChip === chip.key
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className={`pos-filter-chip${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => ui.setActiveChip(active ? null : chip.key)}
+                  >
+                    {chip.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <ProductGrid products={filteredProducts} onAdd={addProductToOrder} />
             <QuickServe items={quickServeItems} onAdd={order.addQuickServe} />
           </main>
 
@@ -376,11 +440,13 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
               onChange={ui.setPaymentMethod}
               onRecall={() => setRecallOpen(true)}
               onHold={() => holdCurrentOrder('hold')}
-              onSave={() => holdCurrentOrder('save')}
               onVoid={handleVoid}
+              onSendToKitchen={() => void sendToKitchen()}
               onCheckout={() => setCheckoutOpen(true)}
               hasItems={order.lines.length > 0}
+              canSend={unsentLines.length > 0}
               heldCount={heldOrders.length}
+              total={order.totals.payable}
             />
           </aside>
         </div>
@@ -468,6 +534,17 @@ export function POSPage({ token = null, settings = {}, devices }: POSPageProps) 
             thankYouMessage={thankYouMessage}
             initialReprint={printIsReprint}
             onClose={() => setPrintSale(null)}
+          />
+        ) : null}
+
+        {choosingProduct ? (
+          <ProductOptionsDialog
+            product={choosingProduct}
+            onClose={() => setChoosingProduct(null)}
+            onConfirm={(selection) => {
+              order.addProduct(choosingProduct, selection)
+              setChoosingProduct(null)
+            }}
           />
         ) : null}
 

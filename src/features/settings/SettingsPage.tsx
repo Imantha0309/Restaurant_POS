@@ -7,6 +7,7 @@ import { AdminAudit } from './AdminAudit'
 import { AdminBackups } from './AdminBackups'
 import { AdminDevices } from './AdminDevices'
 import { AdminFeatures } from './AdminFeatures'
+import { AdminPinAccount } from './AdminPinAccount'
 import { AdminUsers } from './AdminUsers'
 import { SettingsField } from './SettingsField'
 import { SECTIONS, validateSetting, type SettingsMap } from './settings-fields'
@@ -226,6 +227,18 @@ export function SettingsPage({ token, identity, onSaved, onRequestSignIn }: Sett
           ))}
 
           {permissions.includes('settings.manage') ? <SyncConnect token={token ?? ''} /> : null}
+          {permissions.includes('settings.manage') ? (
+            <AdminPinAccount
+              token={token ?? ''}
+              value={
+                typeof settings['security.pinLoginUserId'] === 'number'
+                  ? settings['security.pinLoginUserId']
+                  : 0
+              }
+              canManage={canManage}
+              onSaved={onSaved}
+            />
+          ) : null}
           {permissions.includes('users.view') ? (
             <AdminUsers token={token ?? ''} canManage={permissions.includes('users.manage')} />
           ) : null}

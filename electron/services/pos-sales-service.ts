@@ -2,7 +2,7 @@ import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { computeBillingTotals, totalsMatch } from './billing-service'
-import { toCents } from './money'
+import { toCents, toRupees } from './money'
 import { nextReceiptNo } from './numbering'
 import { findProductForSale } from './products-service'
 import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
@@ -108,6 +108,15 @@ export function createPosSale(inputRaw: unknown, actor: ActorContext): PosSaleRe
     if (quantity <= 0) throw new AppError('VALIDATION_ERROR', 'Line quantity must be greater than zero.')
     const modifiers = Array.isArray(line.modifiers) ? line.modifiers.filter((m): m is string => typeof m === 'string' && m.trim().length > 0) : []
     const productId = typeof line.productId === 'string' && line.productId.trim() ? line.productId.trim() : null
+    const variantId =
+      line.variantId === undefined || line.variantId === null
+        ? null
+        : Math.trunc(asNumber(line.variantId, 'Size'))
+    const optionChoiceInputs = Array.isArray(line.optionChoiceIds) ? line.optionChoiceIds : []
+    const optionChoiceIds = optionChoiceInputs.map((choiceId) =>
+      Math.trunc(asNumber(choiceId, 'Option')),
+    )
+    let resolvedModifiers = modifiers
     if (productId) {
       const product = findProductForSale(productId)
       if (!product) {
@@ -119,19 +128,66 @@ export function createPosSale(inputRaw: unknown, actor: ActorContext): PosSaleRe
           `"${product.name}" is not available for sale right now.`,
         )
       }
-      if (toCents(unitPrice) !== product.priceCents) {
+
+      let expectedCents = product.priceCents
+      const labels: string[] = []
+      if (product.variants.length > 0 && variantId === null) {
+        throw new AppError('VALIDATION_ERROR', `Choose a size for "${product.name}".`)
+      }
+      if (variantId !== null) {
+        const variant = product.variants.find((item) => item.id === variantId)
+        if (!variant) {
+          throw new AppError('NOT_FOUND', `A size of "${product.name}" is no longer available.`)
+        }
+        expectedCents += variant.priceDeltaCents
+        labels.push(variant.name)
+      }
+
+      if (new Set(optionChoiceIds).size !== optionChoiceIds.length) {
+        throw new AppError('VALIDATION_ERROR', 'An option was chosen twice.')
+      }
+      const chosen = new Set(optionChoiceIds)
+      for (const group of product.optionGroups) {
+        const count = group.choices.filter((choice) => chosen.has(choice.id)).length
+        if (count < group.minSelect || count > group.maxSelect) {
+          const needed =
+            group.minSelect === group.maxSelect
+              ? String(group.minSelect)
+              : `${group.minSelect}-${group.maxSelect}`
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `Choose ${needed} for "${group.name}" on "${product.name}".`,
+          )
+        }
+      }
+      for (const choiceId of optionChoiceIds) {
+        const group = product.optionGroups.find((item) =>
+          item.choices.some((choice) => choice.id === choiceId),
+        )
+        const choice = group?.choices.find((item) => item.id === choiceId)
+        if (!choice) {
+          throw new AppError('NOT_FOUND', `An option of "${product.name}" is no longer available.`)
+        }
+        expectedCents += choice.priceDeltaCents
+        labels.push(choice.name)
+      }
+      if (expectedCents < 0) {
+        throw new AppError('VALIDATION_ERROR', 'The selected options make the price invalid.')
+      }
+      if (toCents(unitPrice) !== expectedCents) {
         throw new AppError(
           'PRICE_CHANGED',
           `The price of "${product.name}" has changed. Please review the bill.`,
         )
       }
+      if (labels.length > 0) resolvedModifiers = labels
     }
     return {
       productId,
       name,
       unitPrice,
       quantity,
-      modifiers,
+      modifiers: resolvedModifiers,
       lineTotal: round2(unitPrice * quantity),
       sortOrder: index,
     }
@@ -216,4 +272,116 @@ export function createPosSale(inputRaw: unknown, actor: ActorContext): PosSaleRe
     createdAt: new Date().toISOString(),
     lines: lines.map((l) => ({ name: l.name, unitPrice: l.unitPrice, quantity: l.quantity, modifiers: l.modifiers, lineTotal: l.lineTotal })),
   }
+}
+
+interface PosSaleRow {
+  id: number
+  receipt_no: string
+  barcode: string | null
+  order_type: string
+  payment_method: string
+  payment_status: string
+  subtotal_cents: number
+  service_charge_cents: number
+  tax_amount_cents: number
+  discount_amount_cents: number
+  total_cents: number
+  tendered_amount_cents: number
+  change_amount_cents: number
+  payment_reference: string | null
+  terminal_id: string | null
+  cashier_name: string | null
+  created_at: string
+}
+
+interface PosSaleLineRow {
+  sale_id: number
+  name: string
+  unit_price_cents: number
+  quantity: number
+  modifiers_json: string;
+  line_total_cents: number
+}
+
+function parseModifiers(value: string | null): string[] {
+  if (!value) return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function toPosSaleRecord(row: PosSaleRow, lines: PosSaleLineRow[]) {
+  return {
+    id: row.id,
+    receiptNo: row.receipt_no,
+    barcode: row.barcode ?? '',
+    orderType: row.order_type,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status,
+    subtotal: toRupees(row.subtotal_cents),
+    serviceCharge: toRupees(row.service_charge_cents),
+    taxAmount: toRupees(row.tax_amount_cents),
+    discountAmount: toRupees(row.discount_amount_cents),
+    total: toRupees(row.total_cents),
+    tenderedAmount: toRupees(row.tendered_amount_cents),
+    changeAmount: toRupees(row.change_amount_cents),
+    paymentReference: row.payment_reference,
+    terminalId: row.terminal_id,
+    cashierName: row.cashier_name,
+    createdAt: row.created_at,
+    lines: lines.map((line) => ({
+      name: line.name,
+      unitPrice: toRupees(line.unit_price_cents),
+      quantity: line.quantity,
+      modifiers: parseModifiers(line.modifiers_json),
+      lineTotal: toRupees(line.line_total_cents),
+    })),
+  }
+}
+
+function linesBySale(saleIds: number[]): Map<number, PosSaleLineRow[]> {
+  const bySale = new Map<number, PosSaleLineRow[]>()
+  if (saleIds.length === 0) return bySale
+  const rows = sqliteAdapter.query<PosSaleLineRow>(
+    `SELECT sale_id, name, unit_price_cents, quantity, modifiers_json, line_total_cents
+       FROM pos_sale_lines
+      WHERE sale_id IN (SELECT value FROM json_each(?))
+      ORDER BY sale_id ASC, sort_order ASC`,
+    [JSON.stringify(saleIds)],
+  )
+  for (const row of rows) {
+    const list = bySale.get(row.sale_id) ?? []
+    list.push(row)
+    bySale.set(row.sale_id, list)
+  }
+  return bySale
+}
+
+/** Recent counter sales for the Orders screen (receipt data included). */
+export function listPosSales(actor: ActorContext, limitInput?: unknown) {
+  requireContextPermission(actor, 'pos.access')
+  const limit =
+    typeof limitInput === 'number' && Number.isInteger(limitInput) && limitInput > 0
+      ? Math.min(limitInput, 500)
+      : 100
+  const sales = sqliteAdapter.query<PosSaleRow>(
+    'SELECT * FROM pos_sales ORDER BY id DESC LIMIT ?',
+    [limit],
+  )
+  const bySale = linesBySale(sales.map((sale) => sale.id))
+  return sales.map((sale) => toPosSaleRecord(sale, bySale.get(sale.id) ?? []))
+}
+
+export function getPosSale(idInput: unknown, actor: ActorContext) {
+  requireContextPermission(actor, 'pos.access')
+  const id = typeof idInput === 'number' ? idInput : Number(idInput)
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'A valid sale id is required.')
+  }
+  const sale = sqliteAdapter.queryOne<PosSaleRow>('SELECT * FROM pos_sales WHERE id = ?', [id])
+  if (!sale) throw new AppError('NOT_FOUND', 'POS sale not found.')
+  return toPosSaleRecord(sale, linesBySale([id]).get(id) ?? [])
 }

@@ -1,3 +1,4 @@
+import { formatLkr } from '../../../utils/currency'
 import type { PaymentMethodKey } from '../types'
 import { PosIcon, type PosIconName } from './PosIcon'
 
@@ -6,11 +7,13 @@ interface PaymentMethodsProps {
   onChange: (key: PaymentMethodKey) => void
   onRecall: () => void
   onHold: () => void
-  onSave: () => void
   onVoid: () => void
+  onSendToKitchen: () => void
   onCheckout: () => void
   hasItems: boolean
+  canSend: boolean
   heldCount: number
+  total: number
 }
 
 const METHODS: Array<{ key: PaymentMethodKey; label: string; icon: PosIconName }> = [
@@ -19,20 +22,49 @@ const METHODS: Array<{ key: PaymentMethodKey; label: string; icon: PosIconName }
   { key: 'card', label: 'Card', icon: 'card' },
 ]
 
+/** Bottom of the ledger: secondary order actions, then the large Pay button. */
 export function PaymentMethods({
   value,
   onChange,
   onRecall,
   onHold,
-  onSave,
   onVoid,
+  onSendToKitchen,
   onCheckout,
   hasItems,
+  canSend,
   heldCount,
+  total,
 }: PaymentMethodsProps) {
   return (
-    <section className="ledger-section payment-section" aria-label="Payment">
+    <section className="ledger-section payment-section" aria-label="Order actions">
+      <div className="payment-methods" role="group" aria-label="Payment method">
+        {METHODS.map((method) => (
+          <button
+            key={method.key}
+            type="button"
+            className={`payment-method${value === method.key ? ' is-selected' : ''}`}
+            onClick={() => onChange(method.key)}
+            aria-pressed={value === method.key}
+          >
+            <PosIcon name={method.icon} size={16} />
+            <span>{method.label}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="payment-actions">
+        <button
+          type="button"
+          className="payment-action payment-action-send"
+          title="Send the new items to the kitchen"
+          aria-label="Send to kitchen"
+          onClick={onSendToKitchen}
+          disabled={!canSend}
+        >
+          <PosIcon name="kitchen" size={14} />
+          <span>Send</span>
+        </button>
         <button
           type="button"
           className="payment-action payment-action-recall"
@@ -57,17 +89,6 @@ export function PaymentMethods({
         </button>
         <button
           type="button"
-          className="payment-action payment-action-save"
-          title="Save current order as held draft"
-          aria-label="Save current order as held draft"
-          onClick={onSave}
-          disabled={!hasItems}
-        >
-          <PosIcon name="check" size={14} />
-          <span>Save</span>
-        </button>
-        <button
-          type="button"
           className="payment-action payment-action-void"
           title="Void current order"
           aria-label="Void current order"
@@ -79,21 +100,6 @@ export function PaymentMethods({
         </button>
       </div>
 
-      <div className="payment-methods" role="group" aria-label="Payment method">
-        {METHODS.map((method) => (
-          <button
-            key={method.key}
-            type="button"
-            className={`payment-method${value === method.key ? ' is-selected' : ''}`}
-            onClick={() => onChange(method.key)}
-            aria-pressed={value === method.key}
-          >
-            <PosIcon name={method.icon} size={16} />
-            <span>{method.label}</span>
-          </button>
-        ))}
-      </div>
-
       <button
         type="button"
         className="charge-button"
@@ -102,7 +108,7 @@ export function PaymentMethods({
         title={hasItems ? 'Continue to payment' : 'Add items to continue'}
       >
         <PosIcon name="arrowRight" size={18} />
-        Continue to Payment
+        Pay {formatLkr(total)}
       </button>
     </section>
   )

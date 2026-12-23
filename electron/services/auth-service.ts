@@ -20,7 +20,7 @@ const MAX_USERNAME_LENGTH = 64
 const MAX_PASSWORD_LENGTH = 128
 const MAX_FULL_NAME_LENGTH = 120
 const LOGIN_FAILURE_LIMIT = 5
-const LOGIN_LOCKOUT_HOURS = 1
+const LOGIN_LOCKOUT_MINUTES = 5
 const PIN_MIN_LENGTH = 4
 const PIN_MAX_LENGTH = 6
 const PIN_SESSION_DURATION_HOURS = 12
@@ -55,6 +55,7 @@ interface UserRow {
   id: number
   username: string
   full_name: string
+  email?: string | null
   password_hash: string
   password_salt: string
   is_active: number
@@ -84,6 +85,7 @@ export interface PublicUser {
   id: number
   username: string
   fullName: string
+  email: string | null
   roles: string[]
   isActive: boolean
   origin?: 'branch' | 'head_office'
@@ -104,6 +106,7 @@ function toPublicUser(user: UserRow): PublicUser {
     id: user.id,
     username: user.username,
     fullName: user.full_name,
+    email: user.email ?? null,
     roles: getRolesForUser(user.id),
     isActive: user.is_active === 1,
     origin: user.origin === 'head_office' ? 'head_office' : 'branch',
@@ -125,6 +128,19 @@ function currentBranchId(): string {
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex')
+}
+
+function validateEmail(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 'Email must be text.')
+  }
+  const email = value.trim().toLowerCase()
+  if (email.length === 0) return null
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new AppError('VALIDATION_ERROR', 'Enter a valid email address.')
+  }
+  return email
 }
 
 function validateCredentials(username: unknown, password: unknown): { username: string; password: string } {
@@ -169,7 +185,7 @@ function registerFailedLogin(username: string): void {
   )
   const nextCount = (row?.failure_count ?? 0) + 1
   const lockedUntil = nextCount >= LOGIN_FAILURE_LIMIT
-    ? new Date(Date.now() + LOGIN_LOCKOUT_HOURS * 60 * 60 * 1000).toISOString()
+    ? new Date(Date.now() + LOGIN_LOCKOUT_MINUTES * 60 * 1000).toISOString()
     : null
   sqliteAdapter.execute(
     `INSERT INTO login_attempts (username, failure_count, locked_until, updated_at)
@@ -286,8 +302,8 @@ export function login(username: unknown, password: unknown): {
   const credentials = validateCredentials(username, password)
   assertLoginAllowed(credentials.username)
   const user = sqliteAdapter.queryOne<UserRow>(
-    'SELECT * FROM users WHERE username = ? AND is_active = 1',
-    [credentials.username],
+    'SELECT * FROM users WHERE (username = ? OR lower(email) = lower(?)) AND is_active = 1',
+    [credentials.username, credentials.username],
   )
 
   if (!user || !verifyPassword(credentials.password, user.password_salt, user.password_hash)) {
@@ -371,6 +387,7 @@ export function createUser(
   input: {
     username: unknown
     fullName: unknown
+    email?: unknown
     password: unknown
     roleKeys: unknown
   },
@@ -387,6 +404,7 @@ export function createUser(
     throw new AppError('VALIDATION_ERROR', 'Full name is required and must be at most 120 characters.')
   }
   const fullName = input.fullName.trim()
+  const email = validateEmail(input.email)
 
   if (!Array.isArray(input.roleKeys) || input.roleKeys.length === 0) {
     throw new AppError('VALIDATION_ERROR', 'At least one role is required.')
@@ -421,14 +439,23 @@ export function createUser(
     if (duplicate) {
       throw new AppError('VALIDATION_ERROR', 'That username is already in use.')
     }
+    if (email !== null) {
+      const duplicateEmail = sqliteAdapter.queryOne<{ id: number }>(
+        'SELECT id FROM users WHERE lower(email) = ?',
+        [email],
+      )
+      if (duplicateEmail) {
+        throw new AppError('VALIDATION_ERROR', 'That email is already in use.')
+      }
+    }
 
     const { hash, salt } = hashPassword(password)
     const created = sqliteAdapter.execute(
       `INSERT INTO users
-         (username, full_name, password_hash, password_salt, is_active, origin,
+         (username, full_name, email, password_hash, password_salt, is_active, origin,
           origin_branch_uid, role_keys_json)
-       VALUES (?, ?, ?, ?, 1, 'branch', ?, ?)`,
-      [username, fullName, hash, salt, currentBranchId(), JSON.stringify(roleKeys)],
+       VALUES (?, ?, ?, ?, ?, 1, 'branch', ?, ?)`,
+      [username, fullName, email, hash, salt, currentBranchId(), JSON.stringify(roleKeys)],
     )
     const userId = created.lastInsertRowid
     for (const roleKey of roleKeys) {
@@ -489,6 +516,21 @@ export function setUserActive(
       )
     }
   }
+  if (!isActive) {
+    const targetRoles = getRolesForUser(before.id)
+    if (targetRoles.includes('owner')) {
+      const otherOwners = sqliteAdapter.queryOne<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM users u
+           JOIN user_roles ur ON ur.user_id = u.id
+           JOIN roles r ON r.id = ur.role_id
+          WHERE r.key = 'owner' AND u.is_active = 1 AND u.id <> ?`,
+        [before.id],
+      )!.count
+      if (otherOwners === 0) {
+        throw new AppError('FORBIDDEN', 'At least one active owner must remain.')
+      }
+    }
+  }
   sqliteAdapter.execute(
     `UPDATE users SET is_active = ?, updated_at = datetime('now') WHERE id = ?`,
     [isActive ? 1 : 0, userId],
@@ -513,6 +555,63 @@ export function setUserActive(
     roles: getRolesForUser(before.id),
     isActive,
   }
+}
+
+/** A manager or owner unlocks an account after too many failed PINs. */
+export function unlockUser(
+  targetUserIdInput: unknown,
+  managerUserIdInput: unknown,
+  managerPinInput: unknown,
+): { unlocked: boolean; userId: number } {
+  const targetId =
+    typeof targetUserIdInput === 'number' ? targetUserIdInput : Number(targetUserIdInput)
+  const managerId =
+    typeof managerUserIdInput === 'number' ? managerUserIdInput : Number(managerUserIdInput)
+  if (
+    !Number.isInteger(targetId) ||
+    targetId <= 0 ||
+    !Number.isInteger(managerId) ||
+    managerId <= 0
+  ) {
+    throw new AppError('VALIDATION_ERROR', 'Valid user ids are required.')
+  }
+  const pin = validatePin(managerPinInput)
+  const target = sqliteAdapter.queryOne<{ id: number; username: string; email: string | null }>(
+    'SELECT id, username, email FROM users WHERE id = ?',
+    [targetId],
+  )
+  if (!target) throw new AppError('NOT_FOUND', 'User was not found.')
+
+  const manager = sqliteAdapter.queryOne<UserRow>(
+    'SELECT * FROM users WHERE id = ? AND is_active = 1',
+    [managerId],
+  )
+  const managerRoles = manager ? getRolesForUser(manager.id) : []
+  if (
+    !manager ||
+    !managerRoles.some((role) => ['owner', 'system_admin', 'branch_manager'].includes(role))
+  ) {
+    throw new AppError('FORBIDDEN', 'Only a manager or owner can unlock an account.')
+  }
+
+  const attemptKey = pinAttemptKey(manager.id)
+  assertLoginAllowed(attemptKey)
+  if (!manager.pin_hash || !manager.pin_salt || !verifyPassword(pin, manager.pin_salt, manager.pin_hash)) {
+    registerFailedLogin(attemptKey)
+    throw new AppError('UNAUTHORIZED', 'Manager PIN was not recognised.')
+  }
+  clearFailedLogins(attemptKey)
+  sqliteAdapter.execute(
+    'DELETE FROM login_attempts WHERE username IN (?, ?, ?)',
+    [target.username, target.email ?? '', pinAttemptKey(target.id)],
+  )
+  recordAudit({
+    userId: manager.id,
+    action: 'user.unlocked',
+    module: 'users',
+    recordRef: `user:${target.id}`,
+  })
+  return { unlocked: true, userId: target.id }
 }
 
 /** Users that can sign in on the PIN screen. No secrets leave the main process. */

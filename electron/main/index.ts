@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { closeDatabase, openDatabase, runMigrations, runSeeds } from '../database/index'
 import { registerIpcHandlers } from '../ipc/index'
+import { seedDemoAccounts } from '../services/demo-accounts-service'
 import { startSyncScheduler, stopSyncScheduler } from '../services/sync-service'
 
 // The name decides the userData folder, which holds the database. It must be
@@ -12,13 +13,27 @@ app.setName(APP_NAME)
 
 const DEV_URL = process.env.ELECTRON_START_URL ?? 'http://localhost:5173'
 const isDev = !app.isPackaged
+// --demo uses a separate database and seeds dev accounts into it only.
+const isDemoMode = !app.isPackaged && process.argv.includes('--demo')
 const APP_ICON = path.join(__dirname, '../..', isDev ? 'assets/icons/icon.png' : 'dist', 'assets/icons/icon.png')
 
 function initializeDatabase(): void {
-  const dbPath = path.join(app.getPath('userData'), 'restaurant_pos.db')
+  const dbPath = path.join(
+    app.getPath('userData'),
+    isDemoMode ? 'restaurant_pos.demo.db' : 'restaurant_pos.db',
+  )
   const db = openDatabase(dbPath)
   runMigrations(db)
   runSeeds(db, { includeDemo: !app.isPackaged })
+  if (isDemoMode) {
+    try {
+      // The demo database is separate from the real one, so its seeded demo
+      // data must not block the demo accounts.
+      seedDemoAccounts({ force: true })
+    } catch (error) {
+      console.error('Demo accounts could not be created:', error)
+    }
+  }
 }
 
 /** Windows has no app-name menu by default; add one so the real name is visible. */
@@ -50,7 +65,12 @@ function createWindow(): void {
   })
 
   if (isDev) {
-    void mainWindow.loadURL(DEV_URL)
+    mainWindow.loadURL(DEV_URL)
+    // Dev only: mirror the renderer console to the terminal so errors are visible.
+    mainWindow.webContents.on('console-message', (details) => {
+      const { level, message } = details as unknown as { level?: string; message?: string }
+      console.log(`[renderer:${level ?? 'log'}] ${message ?? ''}`)
+    })
   } else {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'))
   }

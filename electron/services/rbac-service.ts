@@ -39,6 +39,7 @@ export const PERMISSION_KEYS = [
   'reports.viewBranch',
   'reports.viewShift',
   'devices.manage',
+  'operations.view',
 ] as const
 
 export type RoleKey = (typeof ROLE_KEYS)[number]
@@ -74,6 +75,21 @@ export function listPermissions(): PermissionRow[] {
   return sqliteAdapter.query<PermissionRow>(
     'SELECT id, key, description FROM permissions ORDER BY id',
   )
+}
+
+/**
+ * Roles the signed-in user may grant when creating staff accounts.
+ * A branch manager gets only the branch staff roles they may create.
+ */
+export function listAssignableRoles(actor: ActorContext): RoleRow[] {
+  requirePermission(actor, 'users.manage')
+  const ownerLevel = actor.roles.includes('owner') || actor.roles.includes('system_admin')
+  const all = sqliteAdapter.query<RoleRow>(
+    `SELECT id, key, name FROM roles WHERE key NOT IN ('owner', 'system_admin') ORDER BY id`,
+  )
+  if (ownerLevel) return all
+  const managerRoles = new Set(['cashier', 'waiter', 'kitchen_staff'])
+  return all.filter((role) => managerRoles.has(role.key))
 }
 
 export function getRolesForUser(userId: number): string[] {

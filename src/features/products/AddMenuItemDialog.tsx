@@ -32,6 +32,23 @@ interface RecipeDraft {
   quantity: string
 }
 
+interface SizeDraft {
+  name: string
+  priceDelta: string
+}
+
+interface ChoiceDraft {
+  name: string
+  priceDelta: string
+}
+
+interface OptionGroupDraft {
+  name: string
+  minSelect: string
+  maxSelect: string
+  choices: ChoiceDraft[]
+}
+
 export function AddMenuItemDialog({
   open,
   categories,
@@ -41,6 +58,8 @@ export function AddMenuItemDialog({
 }: AddMenuItemDialogProps) {
   const [form, setForm] = useState(INITIAL_FORM)
   const [recipe, setRecipe] = useState<RecipeDraft[]>([])
+  const [sizes, setSizes] = useState<SizeDraft[]>([])
+  const [optionGroups, setOptionGroups] = useState<OptionGroupDraft[]>([])
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
@@ -58,7 +77,9 @@ export function AddMenuItemDialog({
     form.station !== INITIAL_FORM.station ||
     form.taxGroup !== INITIAL_FORM.taxGroup ||
     form.isAvailable !== INITIAL_FORM.isAvailable ||
-    recipe.length > 0
+    recipe.length > 0 ||
+    sizes.length > 0 ||
+    optionGroups.length > 0
 
   const update = useCallback(
     (key: keyof typeof INITIAL_FORM, value: string) => {
@@ -71,6 +92,37 @@ export function AddMenuItemDialog({
 
   const updateRecipe = (index: number, patch: Partial<RecipeDraft>) => {
     setRecipe((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+    setDirty(true)
+    setError(null)
+  }
+
+  const updateSize = (index: number, patch: Partial<SizeDraft>) => {
+    setSizes((current) => current.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+    setDirty(true)
+    setError(null)
+  }
+
+  const updateGroup = (index: number, patch: Partial<OptionGroupDraft>) => {
+    setOptionGroups((current) =>
+      current.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    )
+    setDirty(true)
+    setError(null)
+  }
+
+  const updateChoice = (groupIndex: number, choiceIndex: number, patch: Partial<ChoiceDraft>) => {
+    setOptionGroups((current) =>
+      current.map((group, i) =>
+        i === groupIndex
+          ? {
+              ...group,
+              choices: group.choices.map((choice, j) =>
+                j === choiceIndex ? { ...choice, ...patch } : choice,
+              ),
+            }
+          : group,
+      ),
+    )
     setDirty(true)
     setError(null)
   }
@@ -138,6 +190,61 @@ export function AddMenuItemDialog({
       setError('A stock item can appear only once in the recipe.')
       return
     }
+    if (
+      sizes.some(
+        (size) =>
+          !size.name.trim() ||
+          !Number.isFinite(Number(size.priceDelta)) ||
+          Number(size.priceDelta) < 0,
+      )
+    ) {
+      setError('Every size needs a name and a price of zero or more.')
+      return
+    }
+    if (new Set(sizes.map((size) => size.name.trim().toLowerCase())).size !== sizes.length) {
+      setError('Size names must be different.')
+      return
+    }
+    if (
+      optionGroups.some(
+        (group) =>
+          !group.name.trim() ||
+          group.choices.length === 0 ||
+          group.choices.some(
+            (choice) =>
+              !choice.name.trim() ||
+              !Number.isFinite(Number(choice.priceDelta)) ||
+              Number(choice.priceDelta) < 0,
+          ),
+      )
+    ) {
+      setError('Every option group needs a name, at least one choice, and valid prices.')
+      return
+    }
+    if (
+      optionGroups.some((group) => {
+        const min = Number(group.minSelect)
+        const max = Number(group.maxSelect)
+        return (
+          !Number.isInteger(min) ||
+          !Number.isInteger(max) ||
+          min < 0 ||
+          max < 1 ||
+          min > max ||
+          max > group.choices.length
+        )
+      })
+    ) {
+      setError('For each option group, the minimum and maximum must fit the number of choices.')
+      return
+    }
+    if (
+      new Set(optionGroups.map((group) => group.name.trim().toLowerCase())).size !==
+      optionGroups.length
+    ) {
+      setError('Option group names must be different.')
+      return
+    }
 
     setSaving(true)
     try {
@@ -153,10 +260,25 @@ export function AddMenuItemDialog({
         station: form.station,
         taxGroup: form.taxGroup,
         recipe: recipeLines,
+        sizes: sizes.map((size) => ({
+          name: size.name.trim(),
+          priceDelta: Number(size.priceDelta) || 0,
+        })),
+        optionGroups: optionGroups.map((group) => ({
+          name: group.name.trim(),
+          minSelect: Number(group.minSelect) || 0,
+          maxSelect: Number(group.maxSelect) || 1,
+          choices: group.choices.map((choice) => ({
+            name: choice.name.trim(),
+            priceDelta: Number(choice.priceDelta) || 0,
+          })),
+        })),
         isAvailable: form.isAvailable === 'true',
       })
       setForm(INITIAL_FORM)
       setRecipe([])
+      setSizes([])
+      setOptionGroups([])
       setDirty(false)
       if (fileRef.current) fileRef.current.value = ''
       onClose()
@@ -332,6 +454,169 @@ export function AddMenuItemDialog({
                     >
                       Remove
                     </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="add-menu-recipe">
+              <div className="add-menu-recipe-head">
+                <span>Sizes</span>
+                <button
+                  type="button"
+                  className="pos-dialog-btn"
+                  onClick={() => {
+                    setSizes((current) => [...current, { name: '', priceDelta: '0' }])
+                    setDirty(true)
+                  }}
+                >
+                  Add size
+                </button>
+              </div>
+              {sizes.length === 0 ? (
+                <p className="add-menu-recipe-empty">No sizes. The item sells at its base price.</p>
+              ) : (
+                sizes.map((size, index) => (
+                  <div className="add-menu-recipe-row" key={index}>
+                    <input
+                      value={size.name}
+                      placeholder="Size name (e.g. Double)"
+                      onChange={(event) => updateSize(index, { name: event.target.value })}
+                      aria-label="Size name"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={size.priceDelta}
+                      onChange={(event) => updateSize(index, { priceDelta: event.target.value })}
+                      aria-label="Size price"
+                    />
+                    <button
+                      type="button"
+                      className="pos-dialog-btn"
+                      onClick={() => {
+                        setSizes((current) => current.filter((_, i) => i !== index))
+                        setDirty(true)
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="add-menu-recipe">
+              <div className="add-menu-recipe-head">
+                <span>Option groups</span>
+                <button
+                  type="button"
+                  className="pos-dialog-btn"
+                  onClick={() => {
+                    setOptionGroups((current) => [
+                      ...current,
+                      { name: '', minSelect: '0', maxSelect: '1', choices: [{ name: '', priceDelta: '0' }] },
+                    ])
+                    setDirty(true)
+                  }}
+                >
+                  Add option group
+                </button>
+              </div>
+              {optionGroups.length === 0 ? (
+                <p className="add-menu-recipe-empty">
+                  No option groups. Add extras, doneness or sides here.
+                </p>
+              ) : (
+                optionGroups.map((group, groupIndex) => (
+                  <div className="add-menu-option-group" key={groupIndex}>
+                    <div className="add-menu-recipe-row">
+                      <input
+                        value={group.name}
+                        placeholder="Group name (e.g. Extras)"
+                        onChange={(event) => updateGroup(groupIndex, { name: event.target.value })}
+                        aria-label="Option group name"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={group.minSelect}
+                        onChange={(event) => updateGroup(groupIndex, { minSelect: event.target.value })}
+                        aria-label="Minimum selections"
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={group.maxSelect}
+                        onChange={(event) => updateGroup(groupIndex, { maxSelect: event.target.value })}
+                        aria-label="Maximum selections"
+                      />
+                    </div>
+                    {group.choices.map((choice, choiceIndex) => (
+                      <div className="add-menu-recipe-row" key={choiceIndex}>
+                        <input
+                          value={choice.name}
+                          placeholder="Choice (e.g. Extra cheese)"
+                          onChange={(event) => updateChoice(groupIndex, choiceIndex, { name: event.target.value })}
+                          aria-label="Choice name"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={choice.priceDelta}
+                          onChange={(event) => updateChoice(groupIndex, choiceIndex, { priceDelta: event.target.value })}
+                          aria-label="Choice price"
+                        />
+                        <button
+                          type="button"
+                          className="pos-dialog-btn"
+                          onClick={() => {
+                            setOptionGroups((current) =>
+                              current.map((row, i) =>
+                                i === groupIndex
+                                  ? { ...row, choices: row.choices.filter((_, j) => j !== choiceIndex) }
+                                  : row,
+                              ),
+                            )
+                            setDirty(true)
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <div className="add-menu-option-actions">
+                      <button
+                        type="button"
+                        className="pos-dialog-btn"
+                        onClick={() => {
+                          setOptionGroups((current) =>
+                            current.map((row, i) =>
+                              i === groupIndex
+                                ? { ...row, choices: [...row.choices, { name: '', priceDelta: '0' }] }
+                                : row,
+                            ),
+                          )
+                          setDirty(true)
+                        }}
+                      >
+                        Add choice
+                      </button>
+                      <button
+                        type="button"
+                        className="pos-dialog-btn"
+                        onClick={() => {
+                          setOptionGroups((current) => current.filter((_, i) => i !== groupIndex))
+                          setDirty(true)
+                        }}
+                      >
+                        Remove group
+                      </button>
+                    </div>
                   </div>
                 ))
               )}

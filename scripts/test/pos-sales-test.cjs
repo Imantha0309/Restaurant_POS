@@ -7,6 +7,7 @@ const dbModule = require('../../dist-electron/database/index.js')
 const { sqliteAdapter } = require('../../dist-electron/services/database-adapter.js')
 const auth = require('../../dist-electron/services/auth-service.js')
 const pos = require('../../dist-electron/services/pos-sales-service.js')
+const products = require('../../dist-electron/services/products-service.js')
 const settings = require('../../dist-electron/services/settings-service.js')
 
 const results = []
@@ -59,7 +60,8 @@ async function main() {
     fullName: 'POS Owner',
     password: 'PosOwnerPass123!',
   })
-  const actor = auth.validateSession(auth.login('pos_owner', 'PosOwnerPass123!').token)
+  const token = auth.login('pos_owner', 'PosOwnerPass123!').token
+  const actor = auth.validateSession(token)
   assert.equal(owner.username, 'pos_owner')
   // These cases exercise money, numbering and audit rules, not the default bill.
   settings.updateSettings(
@@ -226,6 +228,106 @@ async function main() {
       "SELECT COUNT(*) AS count FROM audit_logs WHERE action = 'pos.sale.completed'",
     ).count
     assert.equal(unchanged, after, 'a failed sale must not log')
+  })
+
+  await test('11. Sizes and options are priced by the backend', () => {
+    const burger = products.createProduct(
+      {
+        name: 'QA Burger',
+        code: 'QA-BURGER-1',
+        price: 20,
+        image: '',
+        categoryKey: 'hot-dishes',
+        variants: [
+          { name: 'Single', priceDelta: 0 },
+          { name: 'Double', priceDelta: 5 },
+        ],
+        optionGroups: [
+          {
+            name: 'Extras',
+            minSelect: 1,
+            maxSelect: 2,
+            choices: [
+              { name: 'Extra cheese', priceDelta: 1.5 },
+              { name: 'No onion', priceDelta: 0 },
+            ],
+          },
+        ],
+      },
+      actor,
+    )
+    const doubleId = burger.variants.find((variant) => variant.name === 'Double').id
+    const cheeseId = burger.optionGroups[0].choices.find((choice) => choice.name === 'Extra cheese').id
+    const line = {
+      productId: burger.uid,
+      name: burger.name,
+      unitPrice: 26.5,
+      quantity: 1,
+      modifiers: [],
+      variantId: doubleId,
+      optionChoiceIds: [cheeseId],
+    }
+
+    const created = pos.createPosSale(
+      sale({ total: 26.5, tenderedAmount: 30, lines: [line] }),
+      actor,
+    )
+    const stored = sqliteAdapter.queryOne(
+      'SELECT unit_price_cents, modifiers_json FROM pos_sale_lines WHERE sale_id = ?',
+      [created.id],
+    )
+    assert.equal(stored.unit_price_cents, 2650, 'base 20 + double 5 + cheese 1.5')
+    assert.deepEqual(JSON.parse(stored.modifiers_json), ['Double', 'Extra cheese'])
+
+    expectCode(
+      () =>
+        pos.createPosSale(
+          sale({ total: 21.5, tenderedAmount: 30, lines: [{ ...line, unitPrice: 21.5 }] }),
+          actor,
+        ),
+      'PRICE_CHANGED',
+    )
+    expectCode(
+      () =>
+        pos.createPosSale(
+          sale({ total: 25, tenderedAmount: 30, lines: [{ ...line, unitPrice: 25, optionChoiceIds: [] }] }),
+          actor,
+        ),
+      'VALIDATION_ERROR',
+    )
+  })
+
+  await test('12. Refunds are separate records and never exceed the bill', () => {
+    const refunds = require('../../dist-electron/services/refund-service.js')
+    const created = pos.createPosSale(
+      sale({
+        total: 10,
+        tenderedAmount: 20,
+        lines: [{ name: 'Refund item', unitPrice: 10, quantity: 1, modifiers: [] }],
+      }),
+      actor,
+    )
+    expectCode(() => refunds.createRefund(token, { saleId: created.id, reason: '' }), 'VALIDATION_ERROR')
+
+    const partial = refunds.createRefund(token, { saleId: created.id, amount: 4, reason: 'Cold food' })
+    assert.equal(partial.amount, 4)
+    assert.equal(partial.saleId, created.id)
+    assert.equal(partial.reason, 'Cold food')
+
+    const rest = refunds.createRefund(token, { saleId: created.id, reason: 'Rest of it' })
+    assert.equal(rest.amount, 6, 'the remaining amount is refunded')
+    assert.equal(
+      sqliteAdapter.queryOne('SELECT payment_status FROM pos_sales WHERE id = ?', [created.id]).payment_status,
+      'refunded',
+    )
+    expectCode(() => refunds.createRefund(token, { saleId: created.id, reason: 'Again' }), 'VALIDATION_ERROR')
+
+    assert.equal(
+      sqliteAdapter.queryOne('SELECT total_cents FROM pos_sales WHERE id = ?', [created.id]).total_cents,
+      1000,
+      'the original sale is never edited',
+    )
+    assert.equal(refunds.listRefunds(token, { saleId: created.id }).length, 2)
   })
 
   dbModule.closeDatabase()

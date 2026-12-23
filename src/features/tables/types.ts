@@ -117,6 +117,11 @@ export interface OrderLineRecord {
   modifier: string | null
   imageRef: string | null
   sortOrder: number
+  kitchenStatus?: 'new' | 'sent' | 'preparing' | 'ready' | 'served' | 'cancelled'
+  sentAt?: string | null
+  readyAt?: string | null
+  servedAt?: string | null
+  cancelReason?: string | null
 }
 
 export interface TableOrderRecord {
