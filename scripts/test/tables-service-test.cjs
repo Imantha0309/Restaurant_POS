@@ -365,6 +365,15 @@ async function main() {
     assert.equal(tableOrdersService.reopenOrder(token, oldest.id).id, oldest.id, 'old orders can still be looked up')
   })
 
+  await test('13b. Dashboard counts match the snapshot; open reservations are all kept', () => {
+    const snapshot = tablesService.getTablesSnapshot(token)
+    const { total, available, occupied, reserved, cleaning } = snapshot.summary
+    const sharedService = require('../../dist-electron/services/tables-shared.js')
+    assert.deepEqual({ ...sharedService.readTableCounts() }, { total, available, occupied, reserved, cleaning })
+    const open = sqliteAdapter.queryOne("SELECT COUNT(*) AS n FROM reservations WHERE status IN ('upcoming','seated')").n
+    assert.equal(snapshot.reservations.filter((r) => r.status === 'upcoming' || r.status === 'seated').length, open)
+  })
+
   await test('14. Snapshot queries use indexed lookups, not full scans', () => {
     const shared = require('../../dist-electron/services/tables-shared.js')
     const plan = (sql, params) =>

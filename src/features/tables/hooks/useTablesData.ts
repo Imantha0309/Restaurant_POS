@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { keepIfSame } from '../../../utils/keepIfSame'
 import { loadTables } from '../services/tablesApi'
 import type { TablesSnapshot } from '../types'
 
@@ -22,7 +23,7 @@ export function useTablesData(token: string | null) {
     return loadTables(token).then(
       (data) => {
         if (request !== latestRequest.current) return true
-        setSnapshot(data)
+        setSnapshot(keepIfSame<TablesSnapshot | null>(data))
         setError(null)
         setLoading(false)
         return true
@@ -52,7 +53,7 @@ export function useTablesData(token: string | null) {
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibility)
-    const timer = window.setInterval(refresh, 2000)
+    const timer = window.setInterval(refresh, 5000)
     return () => {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibility)

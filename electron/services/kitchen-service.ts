@@ -65,7 +65,7 @@ export function getKitchenBoard(actor: ActorContext): KitchenTicketRecord[] {
        FROM table_orders o
        LEFT JOIN dining_tables t ON t.id = o.table_id
        LEFT JOIN customers c ON c.id = o.customer_id
-      WHERE o.status NOT IN ('completed', 'cancelled', 'refunded', 'merged', 'split')
+      WHERE o.status IN ('new', 'preparing', 'ready')
         AND EXISTS (
           SELECT 1 FROM order_lines l
            WHERE l.order_id = o.id AND l.kitchen_status IN ('sent', 'preparing', 'ready')
@@ -79,7 +79,7 @@ export function getKitchenBoard(actor: ActorContext): KitchenTicketRecord[] {
             l.cancel_reason, l.sent_at, l.ready_at, l.station
        FROM order_lines l
        JOIN table_orders o ON o.id = l.order_id
-      WHERE o.status NOT IN ('completed', 'cancelled', 'refunded', 'merged', 'split')
+      WHERE o.status IN ('new', 'preparing', 'ready')
         AND l.kitchen_status IN ('sent', 'preparing', 'ready', 'cancelled')
       ORDER BY l.sent_at ASC, l.id ASC`,
   )

@@ -1,6 +1,7 @@
 import {
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -110,6 +111,8 @@ export function FloorPlan({
 }: FloorPlanProps) {
   const canvasRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
+  // The dragged table is local state, so pointer moves re-render only the floor plan.
+  const [dragged, setDragged] = useState<(PositionDraft & { id: number }) | null>(null)
 
   useMinuteTick()
   const activeOrders = useMemo(() => {
@@ -179,13 +182,15 @@ export function FloorPlan({
     const deltaX = (event.clientX - drag.startX) / zoom
     const deltaY = (event.clientY - drag.startY) / zoom
     if (drag.mode === 'move') {
-      onPositionChange(drag.id, {
+      setDragged({
+        id: drag.id,
         ...drag.original,
         x: Math.round(clamp(drag.original.x + deltaX, 0, CANVAS_WIDTH - drag.original.width)),
         y: Math.round(clamp(drag.original.y + deltaY, 0, CANVAS_HEIGHT - drag.original.height)),
       })
     } else {
-      onPositionChange(drag.id, {
+      setDragged({
+        id: drag.id,
         ...drag.original,
         width: Math.round(clamp(drag.original.width + deltaX, 56, 260)),
         height: Math.round(clamp(drag.original.height + deltaY, 56, 260)),
@@ -194,6 +199,11 @@ export function FloorPlan({
   }
 
   function endDrag() {
+    if (dragged) {
+      const { id, ...position } = dragged
+      onPositionChange(id, position)
+      setDragged(null)
+    }
     dragRef.current = null
   }
 
@@ -432,7 +442,7 @@ export function FloorPlan({
             >
               <div className="tables-canvas-grid" aria-hidden="true" />
               {visibleTables.map((table) => {
-                const position = positions[table.id] ?? {
+                const position = (dragged?.id === table.id ? dragged : positions[table.id]) ?? {
                   x: table.x,
                   y: table.y,
                   width: table.width,

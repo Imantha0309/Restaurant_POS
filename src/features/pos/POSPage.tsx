@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import { getElectronApi, unwrap } from '../../services/ipc'
 import type { PosSaleRecord } from '../../types/electron-api'
@@ -56,7 +56,11 @@ function readHeldOrders(): HeldOrder[] {
 
 function writeHeldOrders(orders: HeldOrder[]) {
   try {
-    localStorage.setItem(HELD_ORDERS_KEY, JSON.stringify(orders))
+    // Photo data URLs would exhaust the quota and lose held orders.
+    const json = JSON.stringify(orders, (key, value: unknown) =>
+      key === 'image' && typeof value === 'string' && value.startsWith('data:') ? '' : value,
+    )
+    localStorage.setItem(HELD_ORDERS_KEY, json)
   } catch {
     // ignore storage failures
   }
@@ -128,9 +132,10 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     return () => window.clearTimeout(t)
   }, [notice])
 
+  const search = useDeferredValue(ui.search)
   const filteredProducts = useMemo(
-    () => filterProducts(products, { search: ui.search, category: ui.category, activeChip: ui.activeChip }),
-    [products, ui.activeChip, ui.category, ui.search],
+    () => filterProducts(products, { search, category: ui.category, activeChip: ui.activeChip }),
+    [products, ui.activeChip, ui.category, search],
   )
 
   const stopVoice = () => {
@@ -185,13 +190,15 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
 
 
 
-  const addProductToOrder = (product: Product) => {
+  // Stable, so memoised product cards skip re-rendering on cart changes and typing.
+  const addProduct = order.addProduct
+  const addProductToOrder = useCallback((product: Product) => {
     if (product.sizes.length > 0 || product.optionGroups.length > 0) {
       setChoosingProduct(product)
       return
     }
-    order.addProduct(product)
-  }
+    addProduct(product)
+  }, [addProduct])
 
   const unsentLines = order.lines.filter((line) => !sentLineIds.has(line.id))
 
@@ -263,7 +270,11 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
       const ok = window.confirm('Replace the current order with the selected held ticket?')
       if (!ok) return
     }
-    order.replaceLines(held.lines)
+    // Held tickets are saved without photo data, so take the picture from the menu again.
+    const images = new Map(products.map((product) => [product.id, product.image]))
+    order.replaceLines(
+      held.lines.map((line) => ({ ...line, image: line.image || (images.get(line.productId) ?? '') })),
+    )
     setSentLineIds(new Set())
     ui.setOrderType(held.orderType)
     ui.setPaymentMethod(held.paymentMethod)

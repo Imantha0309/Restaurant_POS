@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 
 import { handleIpc } from '../services/error-handling'
+import { readTableCounts } from '../services/tables-shared'
 import {
   assignReservation,
   cancelReservation,
@@ -54,6 +55,8 @@ export function registerTablesIpcHandlers(): void {
     handleIpc(() => getTablesSnapshot(token)),
   )
   ipcMain.handle('tables:preview', () => handleIpc(() => getTablesPreview()))
+  // Counts only, no names or notes, so no session is needed (same as the preview).
+  ipcMain.handle('tables:summary', () => handleIpc(() => readTableCounts()))
 
   ipcMain.handle('tables:create', (_event, token: unknown, input: unknown) =>
     handleIpc(() => createTable(token, input)),

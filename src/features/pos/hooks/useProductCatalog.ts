@@ -125,14 +125,13 @@ export function useProductCatalog(token: string | null = null) {
     } catch {
       // Older preload without the event subscription.
     }
-    // Availability changes (sold out) may happen on another screen or device.
-    const timer = window.setInterval(() => {
-      void refresh()
-    }, 5000)
+    // Another window may have changed availability. No polling: the menu carries images.
+    const onFocus = () => void refresh()
+    window.addEventListener('focus', onFocus)
     return () => {
       active = false
       off?.()
-      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
     }
   }, [token, refresh])
 

@@ -370,6 +370,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('tables:list', token),
     preview: (): Promise<IpcResult<TablesSnapshot>> =>
       ipcRenderer.invoke('tables:preview'),
+    summary: (): Promise<IpcResult<Record<'total' | 'available' | 'occupied' | 'reserved' | 'cleaning', number>>> =>
+      ipcRenderer.invoke('tables:summary'),
     create: (token: string, input: unknown): Promise<IpcResult<DiningTableRecord>> =>
       ipcRenderer.invoke('tables:create', token, input),
     update: (token: string, input: unknown): Promise<IpcResult<DiningTableRecord>> =>

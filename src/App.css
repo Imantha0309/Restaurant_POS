@@ -499,6 +499,8 @@ body,
 }
 
 .product-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
   min-width: 0;
   min-height: 96px;
   display: flex;

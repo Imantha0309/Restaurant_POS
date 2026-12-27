@@ -611,6 +611,21 @@ export function readSplits(ids: number[]): BillSplitRecord[] {
     .map(toSplit)
 }
 
+export type TableCounts = Pick<TablesSnapshot['summary'], 'total' | 'available' | 'occupied' | 'reserved' | 'cleaning'>
+
+/** The dashboard's five numbers, without building a snapshot. */
+export function readTableCounts(): TableCounts {
+  return sqliteAdapter.queryOne<TableCounts>(
+    `SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE t.status = 'available') AS available,
+            COUNT(*) FILTER (WHERE t.status = 'occupied') AS occupied,
+            COUNT(*) FILTER (WHERE t.status = 'reserved') AS reserved,
+            COUNT(*) FILTER (WHERE t.status = 'cleaning') AS cleaning
+       FROM dining_tables t JOIN zones z ON z.id = t.zone_id
+      WHERE t.is_active = 1`,
+  )!
+}
+
 export function readSnapshot(): TablesSnapshot {
   const zones = sqliteAdapter.query<ZoneRow>('SELECT * FROM zones ORDER BY sort_order, id').map(toZone)
   const tables = sqliteAdapter
@@ -630,9 +645,21 @@ export function readSnapshot(): TablesSnapshot {
         GROUP BY c.id ORDER BY c.name`,
     )
     .map(toCustomer)
+  // Every open reservation, plus the latest few closed ones for each customer.
   const reservations = sqliteAdapter
     .query<ReservationRow>(
-      `${RESERVATION_SELECT} ORDER BY r.reservation_at DESC, r.id DESC`,
+      `${RESERVATION_SELECT}
+        WHERE r.id IN (
+          SELECT id FROM reservations WHERE status IN ('upcoming', 'seated')
+          UNION
+          SELECT x.id FROM customers cu
+            JOIN reservations x ON x.id IN (
+              SELECT id FROM reservations y
+               WHERE y.customer_id = cu.id
+               ORDER BY y.reservation_at DESC, y.id DESC
+               LIMIT ?))
+        ORDER BY r.reservation_at DESC, r.id DESC`,
+      [RECENT_ORDERS],
     )
     .map(toReservation)
   // Every open order, plus the latest few finished ones for each table and each

@@ -916,6 +916,7 @@ export const browserMock: ElectronApi = {
   tables: {
     async list() { return ok(readTablesSnapshot()) },
     async preview() { return ok(readTablesSnapshot()) },
+    async summary() { return ok(readTablesSnapshot().summary) },
     async create(_token: string, input: any) {
       const snap = readTablesSnapshot(); const id = nextId(snap.tables)
       const zone: any = snap.zones.find((z:any) => z.id === input.zoneId) ?? snap.zones[0]

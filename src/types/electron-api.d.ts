@@ -443,6 +443,7 @@ export interface ElectronApi {
   tables: {
     list(token: string): Promise<IpcResult<TablesSnapshot>>
     preview(): Promise<IpcResult<TablesSnapshot>>
+    summary(): Promise<IpcResult<Record<'total' | 'available' | 'occupied' | 'reserved' | 'cleaning', number>>>
     create(token: string, input: unknown): Promise<IpcResult<DiningTableRecord>>
     update(token: string, input: unknown): Promise<IpcResult<DiningTableRecord>>
     delete(token: string, tableId: number): Promise<IpcResult<{ deleted: boolean }>>
