@@ -67,6 +67,42 @@
   font-weight: 600;
 }
 
+.login-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.login-role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 84px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-alt, var(--surface));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.login-role-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.login-role-card strong {
+  font-size: 16px;
+}
+
+.login-role-card small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .login-users {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
