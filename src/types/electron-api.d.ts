@@ -17,6 +17,7 @@ export interface AuthIdentity {
   fullName: string
   roles: string[]
   permissions: string[]
+  branchIds?: number[]
 }
 
 export interface PublicUser {
@@ -29,6 +30,58 @@ export interface PublicUser {
   origin?: 'branch' | 'head_office'
   renameRequired?: boolean
   pendingUsername?: string | null
+  branchId?: number | null
+  branchName?: string | null
+  phone?: string
+  employeeId?: string | null
+  employmentStatus?: string
+  createdAt?: string
+}
+
+export interface BranchView {
+  id: number
+  uid: string | null
+  name: string
+  code: string
+  address: string
+  phone: string
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RoleDetail extends RoleInfo {
+  description: string | null
+  isSystem: boolean
+  isActive: boolean
+  permissionKeys: string[]
+  userCount: number
+}
+
+export interface PermissionCatalogGroup {
+  key: string
+  label: string
+  permissions: Array<{ key: string; description: string }>
+}
+
+export interface RoleInputPayload {
+  key?: string
+  name: string
+  description?: string
+  permissionKeys?: string[]
+  isActive?: boolean
+}
+
+export interface EmployeeInputPayload {
+  username?: string
+  fullName: string
+  email?: string
+  phone?: string
+  employeeId?: string
+  employmentStatus?: string
+  branchId?: number
+  password?: string
+  roleKeys?: string[]
 }
 
 export interface PinUser {
@@ -160,11 +213,15 @@ export interface PolicyView {
 export interface AuditEntry {
   id: number
   userId: number | null
+  actorName?: string | null
+  branchId?: number | null
+  branchName?: string | null
   action: string
   module: string
   recordRef: string | null
   before: unknown
   after: unknown
+  context?: unknown
   createdAt: string
 }
 
@@ -361,8 +418,14 @@ export interface ElectronApi {
     listUsers(token: string): Promise<IpcResult<PublicUser[]>>
     createUser(
       token: string,
-      input: { username: string; fullName: string; email?: string; password: string; roleKeys: string[] },
+      input: { username: string; fullName: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; password: string; roleKeys: string[] },
     ): Promise<IpcResult<PublicUser>>
+    updateUser(
+      token: string,
+      userId: number,
+      input: { fullName?: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; roleKeys?: string[] },
+    ): Promise<IpcResult<PublicUser>>
+    resetPassword(token: string, userId: number, newPassword: string): Promise<IpcResult<{ reset: boolean; userId: number }>>
     setUserActive(
       token: string,
       userId: number,
@@ -411,6 +474,15 @@ export interface ElectronApi {
   }
   rbac: {
     listRoles(token: string): Promise<IpcResult<RoleInfo[]>>
+    listRolesDetailed(token: string): Promise<IpcResult<RoleDetail[]>>
+    getRole(token: string, roleId: number): Promise<IpcResult<RoleDetail>>
+    createRole(token: string, input: RoleInputPayload): Promise<IpcResult<RoleDetail>>
+    updateRole(token: string, roleId: number, patch: Partial<RoleInputPayload>): Promise<IpcResult<RoleDetail>>
+    deleteRole(token: string, roleId: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    duplicateRole(token: string, roleId: number, name?: string): Promise<IpcResult<RoleDetail>>
+    setRoleActive(token: string, roleId: number, isActive: boolean): Promise<IpcResult<RoleDetail>>
+    listUsersForRole(token: string, roleId: number): Promise<IpcResult<Array<{ id: number; username: string; fullName: string; isActive: boolean; branchId: number | null }>>>
+    permissionCatalog(token: string): Promise<IpcResult<PermissionCatalogGroup[]>>
     assignableRoles(token: string): Promise<IpcResult<RoleInfo[]>>
     listPermissions(token: string): Promise<IpcResult<PermissionInfo[]>>
     assignRole(
@@ -418,6 +490,12 @@ export interface ElectronApi {
       userId: number,
       roleKey: string,
     ): Promise<IpcResult<{ assigned: boolean }>>
+  }
+  branches: {
+    list(token: string): Promise<IpcResult<BranchView[]>>
+    create(token: string, input: { name: string; code: string; address?: string; phone?: string }): Promise<IpcResult<BranchView>>
+    update(token: string, branchId: number, input: { name?: string; code?: string; address?: string; phone?: string }): Promise<IpcResult<BranchView>>
+    setActive(token: string, branchId: number, isActive: boolean): Promise<IpcResult<BranchView>>
   }
   features: {
     list(token: string): Promise<IpcResult<FeatureDefinition[]>>

@@ -11,12 +11,20 @@ import {
   loginWithPin,
   logout as logoutSession,
   requirePermission,
+  resetPassword,
   setPin,
   setUserActive,
   setupOwner,
   unlockUser,
+  updateUser,
   validateSession,
 } from '../services/auth-service'
+import {
+  createBranch,
+  listBranchesForActor,
+  setBranchActive,
+  updateBranch,
+} from '../services/branch-service'
 import { listBackups, createBackup, restoreBackup } from '../services/backup-service'
 import { createPairingCode, listDevices, pairDevice, revokeDevice } from '../services/device-service'
 import { handleIpc, handleIpcAsync } from '../services/error-handling'
@@ -31,7 +39,23 @@ import {
 } from '../services/feature-service'
 import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
-import { assignRoleToUser, listAssignableRoles, listPermissions, listRoles } from '../services/rbac-service'
+import {
+  assignRoleToUser,
+  createRole,
+  deleteRole,
+  duplicateRole,
+  getAccessibleBranchIds,
+  getPermissionCatalog,
+  getRole,
+  listAssignableRoles,
+  listPermissions,
+  listRoles,
+  listRolesDetailed,
+  listUsersForRole,
+  requireAnyPermission,
+  setRoleActive,
+  updateRole,
+} from '../services/rbac-service'
 import { createPosSale, getPosSale, listPosSales } from '../services/pos-sales-service'
 import {
   archiveCategory,
@@ -106,9 +130,13 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('auth:session', (_event, token: unknown) => handleIpc(() => validateSession(token)))
 
-  ipcMain.handle('auth:listUsers', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'users.view'); return listUsers() }))
+  ipcMain.handle('auth:listUsers', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.view'); return listUsers(actor) }))
 
-  ipcMain.handle('auth:createUser', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid user details.') }; const value = input as Record<string, unknown>; return createUser({ username: value.username, fullName: value.fullName, email: value.email, password: value.password, roleKeys: value.roleKeys }, actor) }))
+  ipcMain.handle('auth:createUser', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid user details.') }; const value = input as Record<string, unknown>; return createUser({ username: value.username, fullName: value.fullName, email: value.email, phone: value.phone, employeeId: value.employeeId, employmentStatus: value.employmentStatus, branchId: value.branchId, password: value.password, roleKeys: value.roleKeys }, actor) }))
+
+  ipcMain.handle('auth:updateUser', (_event, token: unknown, userId: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof input !== 'object' || input === null) { throw new Error('Invalid employee details.') }; const value = input as Record<string, unknown>; return updateUser(userId, { fullName: value.fullName, email: value.email, phone: value.phone, employeeId: value.employeeId, employmentStatus: value.employmentStatus, branchId: value.branchId, roleKeys: value.roleKeys }, actor) }))
+
+  ipcMain.handle('auth:resetPassword', (_event, token: unknown, userId: unknown, newPassword: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); return resetPassword(userId, newPassword, actor) }))
 
   ipcMain.handle('auth:setUserActive', (_event, token: unknown, userId: unknown, isActive: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); if (typeof userId !== 'number' || typeof isActive !== 'boolean') { throw new Error('Invalid user update request.') }; return setUserActive(userId, isActive, actor) }))
 
@@ -136,13 +164,39 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('operations:snapshot', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'operations.view'); return getOperationsSnapshot(actor) }))
 
-  ipcMain.handle('rbac:listRoles', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'roles.manage'); return listRoles() }))
+  ipcMain.handle('rbac:listRoles', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); requireAnyPermission(actor, ['roles.view', 'roles.manage', 'users.manage']); return listRoles() }))
+
+  ipcMain.handle('rbac:listRolesDetailed', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return listRolesDetailed(actor) }))
+
+  ipcMain.handle('rbac:getRole', (_event, token: unknown, roleId: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return getRole(roleId, actor) }))
+
+  ipcMain.handle('rbac:createRole', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; return createRole({ key: value.key, name: value.name, description: value.description, permissionKeys: value.permissionKeys }, actor) }))
+
+  ipcMain.handle('rbac:updateRole', (_event, token: unknown, roleId: unknown, patch: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); const value = (typeof patch === 'object' && patch !== null ? patch : {}) as Record<string, unknown>; return updateRole(roleId, { name: value.name, description: value.description, permissionKeys: value.permissionKeys, isActive: value.isActive }, actor) }))
+
+  ipcMain.handle('rbac:deleteRole', (_event, token: unknown, roleId: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return deleteRole(roleId, actor) }))
+
+  ipcMain.handle('rbac:duplicateRole', (_event, token: unknown, roleId: unknown, name: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return duplicateRole(roleId, actor, name) }))
+
+  ipcMain.handle('rbac:setRoleActive', (_event, token: unknown, roleId: unknown, isActive: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return setRoleActive(roleId, isActive, actor) }))
+
+  ipcMain.handle('rbac:listUsersForRole', (_event, token: unknown, roleId: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return listUsersForRole(roleId, actor) }))
+
+  ipcMain.handle('rbac:permissionCatalog', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return getPermissionCatalog(actor) }))
 
   ipcMain.handle('rbac:assignableRoles', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); return listAssignableRoles(actor) }))
 
-  ipcMain.handle('rbac:listPermissions', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'roles.manage'); return listPermissions() }))
+  ipcMain.handle('rbac:listPermissions', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); requireAnyPermission(actor, ['roles.view', 'roles.manage']); return listPermissions() }))
 
-  ipcMain.handle('rbac:assignRole', (_event, token: unknown, userId: unknown, roleKey: unknown) => handleIpc(() => { const actor = requirePermission(token, 'roles.manage'); if (typeof userId !== 'number' || !Number.isInteger(userId) || typeof roleKey !== 'string') { throw new Error('Invalid role assignment request.') } assignRoleToUser(userId, roleKey, actor); return { assigned: true } }))
+  ipcMain.handle('rbac:assignRole', (_event, token: unknown, userId: unknown, roleKey: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); if (typeof userId !== 'number' || !Number.isInteger(userId) || typeof roleKey !== 'string') { throw new Error('Invalid role assignment request.') } assignRoleToUser(userId, roleKey, actor); return { assigned: true } }))
+
+  ipcMain.handle('branches:list', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return listBranchesForActor(actor) }))
+
+  ipcMain.handle('branches:create', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return createBranch(input, actor) }))
+
+  ipcMain.handle('branches:update', (_event, token: unknown, branchId: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return updateBranch(branchId, input, actor) }))
+
+  ipcMain.handle('branches:setActive', (_event, token: unknown, branchId: unknown, isActive: unknown) => handleIpc(() => { const actor = requirePermission(token, 'app.access'); return setBranchActive(branchId, isActive, actor) }))
 
   ipcMain.handle('features:list', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'app.access'); return listFeatures() }))
 
@@ -156,7 +210,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('settings:update', (_event, token: unknown, changes: unknown) => handleIpc(() => { const actor = requirePermission(token, 'settings.manage'); if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) { throw new Error('Invalid settings request.') }; return updateSettings(changes as Record<string, unknown>, actor) }))
 
-  ipcMain.handle('audit:list', (_event, token: unknown, limit: unknown) => handleIpc(() => { requirePermission(token, 'audit.view'); return listAudit(typeof limit === 'number' ? limit : 100).map((row) => ({ id: row.id, userId: row.user_id, action: row.action, module: row.module, recordRef: row.record_ref, before: parseStoredJson(row.before_json), after: parseStoredJson(row.after_json), createdAt: row.created_at })) }))
+  ipcMain.handle('audit:list', (_event, token: unknown, limit: unknown) => handleIpc(() => { const actor = requirePermission(token, 'audit.view'); return listAudit(typeof limit === 'number' ? limit : 100, getAccessibleBranchIds(actor)).map((row) => ({ id: row.id, userId: row.user_id, actorName: row.actor_name, branchId: row.branch_id, branchName: row.branch_name, action: row.action, module: row.module, recordRef: row.record_ref, before: parseStoredJson(row.before_json), after: parseStoredJson(row.after_json), context: parseStoredJson(row.context_json), createdAt: row.created_at })) }))
 
   ipcMain.handle('backup:create', (_event, token: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'backup.create'); return createBackup(backupDirectory(), actor) }))
 

@@ -4,6 +4,12 @@ import { AppError } from './error-handling'
 import { toCents, toRupees } from './money'
 import { nextOrderNo as nextDocumentOrderNo } from './numbering'
 import {
+  assertBranchAccess,
+  getAccessibleBranchIds,
+  resolveWriteBranchId,
+  type ActorContext,
+} from './rbac-service'
+import {
   assertTableOperationAccess,
   getActiveOrderRow,
   getTableRow,
@@ -204,8 +210,8 @@ function distributeCents(totalCents: number, count: number): number[] {
 }
 
 export function getTableOrdersSnapshot(token: unknown): TablesSnapshot {
-  requireTablesActor(token, 'tables.view')
-  return readSnapshot()
+  const actor = requireTablesActor(token, 'tables.view')
+  return readSnapshot(getAccessibleBranchIds(actor))
 }
 
 export function openTableOrder(token: unknown, value: unknown): TableOrderRecord {
@@ -248,9 +254,9 @@ export function openTableOrder(token: unknown, value: unknown): TableOrderRecord
     const orderNo = nextOrderNo()
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, cashier_name, note)
-       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?, ?)`,
-      [orderNo, tableId, customerId, reservationId, actor.fullName || null, note],
+        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, cashier_name, note, branch_id)
+       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?)`,
+      [orderNo, tableId, customerId, reservationId, actor.fullName || null, note, resolveWriteBranchId(actor)],
     )
     sqliteAdapter.execute(
       `UPDATE dining_tables
@@ -297,6 +303,11 @@ export function advanceOrderStatus(token: unknown, orderIdValue: unknown, nextVa
     reasonValue === undefined ? null : text(reasonValue, 'Reason', false).slice(0, 500) || null
   return sqliteAdapter.transaction(() => {
     const order = assertActiveOrder(getRawOrder(orderId))
+    const orderBranch = sqliteAdapter.queryOne<{ branch_id: number | null }>(
+      'SELECT branch_id FROM table_orders WHERE id = ?',
+      [orderId],
+    )?.branch_id
+    assertBranchAccess(actor as ActorContext, orderBranch)
     // Settling happens at the counter, so payment holders need not own the table.
     if (order.table_id !== null && next !== 'completed') {
       assertTableOperationAccess(actor, order.table_id)
@@ -369,6 +380,11 @@ export function reopenOrder(token: unknown, orderIdValue: unknown): TableOrderRe
   return sqliteAdapter.transaction(() => {
     const order = getRawOrder(orderId)
     if (!order) throw new AppError('NOT_FOUND', 'Order was not found.')
+    const orderBranch = sqliteAdapter.queryOne<{ branch_id: number | null }>(
+      'SELECT branch_id FROM table_orders WHERE id = ?',
+      [orderId],
+    )?.branch_id
+    assertBranchAccess(actor as ActorContext, orderBranch)
     if (!['completed', 'refunded', 'cancelled'].includes(order.status)) {
       throw new AppError('VALIDATION_ERROR', 'Only a closed order can be reopened.')
     }
@@ -522,8 +538,8 @@ export function mergeTables(token: unknown, primaryValue: unknown, tableIdsValue
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
         (order_no, table_id, order_type, status, payment_status, cashier_name,
-         discount_amount_cents, service_charge_cents, tax_amount_cents, note)
-       VALUES (?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?, ?, ?)`,
+         discount_amount_cents, service_charge_cents, tax_amount_cents, note, branch_id)
+       VALUES (?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?, ?, ?, ?)`,
       [
         orderNo,
         primaryId,
@@ -532,6 +548,7 @@ export function mergeTables(token: unknown, primaryValue: unknown, tableIdsValue
         Math.round(orders.reduce((sum, order) => sum + order.service_charge_cents, 0)),
         Math.round(orders.reduce((sum, order) => sum + order.tax_amount_cents, 0)),
         `Merged from ${orders.map((order) => order.order_no).join(', ')}`,
+        resolveWriteBranchId(actor),
       ],
     )
     const mergedOrderId = created.lastInsertRowid
@@ -1095,9 +1112,9 @@ export function sendPosOrderToKitchen(token: unknown, inputValue: unknown): Tabl
     const orderNo = nextOrderNo()
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-         (order_no, table_id, order_type, status, payment_status, cashier_name, note, is_kitchen_ticket)
-       VALUES (?, NULL, ?, 'new', 'unpaid', ?, ?, 1)`,
-      [orderNo, orderType, actor.fullName || null, note],
+         (order_no, table_id, order_type, status, payment_status, cashier_name, note, is_kitchen_ticket, branch_id)
+       VALUES (?, NULL, ?, 'new', 'unpaid', ?, ?, 1, ?)`,
+      [orderNo, orderType, actor.fullName || null, note, resolveWriteBranchId(actor)],
     )
     const orderId = created.lastInsertRowid
     const placeholders = lines

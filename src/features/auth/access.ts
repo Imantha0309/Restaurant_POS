@@ -19,15 +19,54 @@ const ALL_VIEWS: AppView[] = [
   'kitchen',
   'reports',
   'settings',
+  'employees',
+  'roles',
   'coming-soon',
 ]
 
+/** Screens a user may open, derived only from their permissions. */
+const PERMISSION_VIEWS: Array<[string, AppView]> = [
+  ['dashboard.view', 'dashboard'],
+  ['pos.access', 'pos'],
+  ['orders.view', 'orders'],
+  ['tables.view', 'tables'],
+  ['menu.view', 'products'],
+  ['customers.view', 'customers'],
+  ['inventory.view', 'inventory'],
+  ['staff.view', 'staff'],
+  ['kitchen.view', 'kitchen'],
+  ['reports.view', 'reports'],
+  ['operations.view', 'reports'],
+  ['settings.view', 'settings'],
+  ['users.view', 'employees'],
+  ['roles.view', 'roles'],
+  ['roles.manage', 'roles'],
+]
+
+/** Landing order: operators start at their main work screen. */
+const LANDING_ORDER: AppView[] = [
+  'pos',
+  'kitchen',
+  'tables',
+  'employees',
+  'roles',
+  'dashboard',
+  'orders',
+  'products',
+  'inventory',
+  'customers',
+  'staff',
+  'reports',
+  'settings',
+]
+
 /**
- * One central access map for the canonical roles. The menu, the route guard
- * and the backend permissions all derive from the same role names.
+ * One central access map for the canonical roles. Custom roles get screens
+ * from their permissions, so a new role works without a code change.
  */
 const PROFILES: Record<string, AccessProfile> = {
   owner: { roleKey: 'owner', label: 'Owner', landing: 'dashboard', views: ALL_VIEWS },
+  system_admin: { roleKey: 'system_admin', label: 'System Admin', landing: 'dashboard', views: ALL_VIEWS },
   branch_manager: {
     roleKey: 'branch_manager',
     label: 'Branch Manager',
@@ -61,18 +100,33 @@ const ROLE_LABELS: Record<string, string> = {
 export const CANONICAL_ROLE_KEYS = Object.keys(PROFILES)
 
 export function roleLabel(key: string): string {
-  return ROLE_LABELS[key] ?? key.replace(/_/g, ' ')
+  return ROLE_LABELS[key] ?? key.replace(/_/g, ' ').replace(/^custom /, '').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+export function profileFromPermissions(label: string, permissions: string[]): AccessProfile | null {
+  const set = new Set(permissions)
+  const views = PERMISSION_VIEWS.filter(([permission]) => set.has(permission)).map(([, view]) => view)
+  const uniqueViews = [...new Set(views)]
+  if (uniqueViews.length === 0) return null
+  const landing = LANDING_ORDER.find((view) => uniqueViews.includes(view)) ?? uniqueViews[0]!
+  return { roleKey: 'custom', label, landing, views: uniqueViews }
 }
 
 /**
- * The profile for a signed-in user. Users with only "extra" roles get null,
+ * The profile for a signed-in user. Users with only unknown roles get null,
  * which the app turns into the "No access" screen - never a blank page or
  * full access.
  */
-export function accessProfileFor(roles: string[]): AccessProfile | null {
+export function accessProfileFor(roles: string[], permissions: string[] = []): AccessProfile | null {
   for (const role of roles) {
     const profile = PROFILES[role]
     if (profile) return profile
+  }
+  if (roles.length > 0 && permissions.length > 0) {
+    return profileFromPermissions(roles.map(roleLabel).join(', '), permissions)
+  }
+  if (permissions.length > 0) {
+    return profileFromPermissions('Employee', permissions)
   }
   return null
 }

@@ -2,7 +2,12 @@ import { recordAudit } from './audit-service'
 import { requirePermission as requireSessionPermission } from './auth-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
-import type { ActorContext } from './rbac-service'
+import {
+  assertBranchAccess,
+  branchFilterClause,
+  resolveWriteBranchId,
+  type ActorContext,
+} from './rbac-service'
 
 export interface RefundRecord {
   id: number
@@ -97,11 +102,12 @@ export function createRefund(
     let paymentMethod = 'cash'
 
     if (saleId !== null) {
-      const sale = sqliteAdapter.queryOne<{ receipt_no: string; total_cents: number; payment_method: string }>(
-        'SELECT receipt_no, total_cents, payment_method FROM pos_sales WHERE id = ?',
+      const sale = sqliteAdapter.queryOne<{ receipt_no: string; total_cents: number; payment_method: string; branch_id: number | null }>(
+        'SELECT receipt_no, total_cents, payment_method, branch_id FROM pos_sales WHERE id = ?',
         [saleId],
       )
       if (!sale) throw new AppError('NOT_FOUND', 'POS sale not found.')
+      assertBranchAccess(actor, sale.branch_id)
       paidCents = sale.total_cents
       receiptNo = sale.receipt_no
       paymentMethod = sale.payment_method
@@ -110,11 +116,12 @@ export function createRefund(
         [saleId],
       )!.total
     } else {
-      const order = sqliteAdapter.queryOne<{ order_no: string; payment_status: string; payment_method: string | null }>(
-        'SELECT order_no, payment_status, payment_method FROM table_orders WHERE id = ?',
+      const order = sqliteAdapter.queryOne<{ order_no: string; payment_status: string; payment_method: string | null; branch_id: number | null }>(
+        'SELECT order_no, payment_status, payment_method, branch_id FROM table_orders WHERE id = ?',
         [orderId!],
       )
       if (!order) throw new AppError('NOT_FOUND', 'Table order not found.')
+      assertBranchAccess(actor, order.branch_id)
       if (order.payment_status !== 'paid') {
         throw new AppError('VALIDATION_ERROR', 'Only a paid order can be refunded.')
       }
@@ -154,9 +161,9 @@ export function createRefund(
     )
     const createdByName = user?.full_name ?? user?.username ?? null
     const inserted = sqliteAdapter.execute(
-      `INSERT INTO refunds (sale_id, order_id, receipt_no, amount_cents, payment_method, reason, created_by, created_by_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [saleId, orderId, receiptNo, amountCents, paymentMethod, reason, actor.userId, createdByName],
+      `INSERT INTO refunds (sale_id, order_id, receipt_no, amount_cents, payment_method, reason, created_by, created_by_name, branch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [saleId, orderId, receiptNo, amountCents, paymentMethod, reason, actor.userId, createdByName, resolveWriteBranchId(actor)],
     )
 
     // Mark the source as refunded once nothing is left.
@@ -192,20 +199,30 @@ export function listRefunds(
   token: unknown,
   filter: { saleId?: unknown; orderId?: unknown } = {},
 ): RefundRecord[] {
-  requireSessionPermission(token, 'refunds.issue')
+  const actor: ActorContext = requireSessionPermission(token, 'refunds.issue')
   const saleId = integerOrNull(filter.saleId)
   const orderId = integerOrNull(filter.orderId)
+  const scope = branchFilterClause('branch_id', actor)
   if (saleId !== null) {
     return sqliteAdapter
-      .query<RefundRow>('SELECT * FROM refunds WHERE sale_id = ? ORDER BY id DESC', [saleId])
+      .query<RefundRow>(
+        `SELECT * FROM refunds WHERE sale_id = ? ${scope.clause ? `AND ${scope.clause}` : ''} ORDER BY id DESC`,
+        [saleId, ...scope.params],
+      )
       .map(toRefundRecord)
   }
   if (orderId !== null) {
     return sqliteAdapter
-      .query<RefundRow>('SELECT * FROM refunds WHERE order_id = ? ORDER BY id DESC', [orderId])
+      .query<RefundRow>(
+        `SELECT * FROM refunds WHERE order_id = ? ${scope.clause ? `AND ${scope.clause}` : ''} ORDER BY id DESC`,
+        [orderId, ...scope.params],
+      )
       .map(toRefundRecord)
   }
   return sqliteAdapter
-    .query<RefundRow>('SELECT * FROM refunds ORDER BY id DESC LIMIT 200')
+    .query<RefundRow>(
+      `SELECT * FROM refunds ${scope.clause ? `WHERE ${scope.clause}` : ''} ORDER BY id DESC LIMIT 200`,
+      scope.params,
+    )
     .map(toRefundRecord)
 }

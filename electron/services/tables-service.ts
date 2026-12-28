@@ -3,6 +3,7 @@ import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { isFeatureEnabled } from './feature-service'
 import { toCents, toRupees } from './money'
+import { getAccessibleBranchIds } from './rbac-service'
 import {
   assertGeometry,
   assertTableNumberAvailable,
@@ -176,8 +177,8 @@ function parseUpdateInput(value: unknown): UpdateTableInput {
 }
 
 export function getTablesSnapshot(token: unknown): TablesSnapshot {
-  requireTablesActor(token, 'tables.view')
-  return readSnapshot()
+  const actor = requireTablesActor(token, 'tables.view')
+  return readSnapshot(getAccessibleBranchIds(actor))
 }
 
 /**

@@ -1,4 +1,5 @@
 ﻿import { recordAudit } from './audit-service'
+import { getAccessibleBranchIds, resolveWriteBranchId } from './rbac-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { nextOrderNo as nextDocumentOrderNo } from './numbering'
@@ -167,8 +168,8 @@ function parseUpdateInput(value: unknown): UpdateReservationInput {
 }
 
 export function listReservations(token: unknown): TablesSnapshot {
-  requireTablesActor(token, 'tables.view')
-  return readSnapshot()
+  const actor = requireTablesActor(token, 'tables.view')
+  return readSnapshot(getAccessibleBranchIds(actor))
 }
 
 export function createReservation(token: unknown, value: unknown): ReservationRecord {
@@ -421,14 +422,15 @@ export function seatReservation(token: unknown, reservationIdValue: unknown) {
     const fullReservation = getReservationRecord(reservationId)!
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, cashier_name)
-       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?)`,
+        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, cashier_name, branch_id)
+       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?, ?)`,
       [
         orderNo,
         table.id,
         fullReservation.customerId,
         reservationId,
         actor.fullName || null,
+        resolveWriteBranchId(actor),
       ],
     )
     sqliteAdapter.execute(

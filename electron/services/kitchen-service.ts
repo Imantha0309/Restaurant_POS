@@ -2,7 +2,12 @@ import { recordAudit } from './audit-service'
 import { requirePermission as requireSessionPermission } from './auth-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
-import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
+import {
+  assertBranchAccess,
+  branchFilterClause,
+  requirePermission as requireContextPermission,
+  type ActorContext,
+} from './rbac-service'
 
 export type KitchenAction = 'start' | 'ready' | 'served' | 'undo'
 
@@ -59,6 +64,7 @@ interface LineRow {
  */
 export function getKitchenBoard(actor: ActorContext): KitchenTicketRecord[] {
   requireContextPermission(actor, 'kitchen.view')
+  const filter = branchFilterClause('o.branch_id', actor)
   const tickets = sqliteAdapter.query<TicketRow>(
     `SELECT o.id, o.order_no, o.order_type, o.note, o.created_at, t.number AS table_number,
             c.name AS customer_name
@@ -66,11 +72,13 @@ export function getKitchenBoard(actor: ActorContext): KitchenTicketRecord[] {
        LEFT JOIN dining_tables t ON t.id = o.table_id
        LEFT JOIN customers c ON c.id = o.customer_id
       WHERE o.status IN ('new', 'preparing', 'ready')
+        ${filter.clause ? `AND ${filter.clause}` : ''}
         AND EXISTS (
           SELECT 1 FROM order_lines l
            WHERE l.order_id = o.id AND l.kitchen_status IN ('sent', 'preparing', 'ready')
         )
       ORDER BY o.created_at ASC, o.id ASC`,
+    filter.params,
   )
   if (tickets.length === 0) return []
 
@@ -147,6 +155,11 @@ export function advanceKitchenTicket(
 
   return sqliteAdapter.transaction(() => {
     const ticket = requireTicket(orderId)
+    const ticketBranch = sqliteAdapter.queryOne<{ branch_id: number | null }>(
+      'SELECT branch_id FROM table_orders WHERE id = ?',
+      [orderId],
+    )?.branch_id
+    assertBranchAccess(actor as ActorContext, ticketBranch)
     const counts = sqliteAdapter.queryOne<{
       sent: number
       preparing: number

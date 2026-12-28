@@ -5,7 +5,13 @@ import { computeBillingTotals, totalsMatch } from './billing-service'
 import { toCents, toRupees } from './money'
 import { nextReceiptNo } from './numbering'
 import { findProductForSale } from './products-service'
-import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
+import {
+  assertBranchAccess,
+  branchFilterClause,
+  requirePermission as requireContextPermission,
+  resolveWriteBranchId,
+  type ActorContext,
+} from './rbac-service'
 
 export interface PosSaleRecord {
   id: number
@@ -232,8 +238,8 @@ export function createPosSale(inputRaw: unknown, actor: ActorContext): PosSaleRe
     const receiptNo = makeReceiptNo()
     receiptNoForDisplay.value = receiptNo
     const inserted = sqliteAdapter.execute(
-      'INSERT INTO pos_sales (receipt_no, order_type, payment_method, payment_status, subtotal_cents, service_charge_cents, tax_amount_cents, discount_amount_cents, total_cents, tendered_amount_cents, change_amount_cents, payment_reference, terminal_id, cashier_user_id, cashier_name, note, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [receiptNo, orderType, paymentMethod, 'paid', toCents(subtotal), toCents(serviceCharge), toCents(taxAmount), toCents(discountAmount), toCents(total), toCents(tenderedAmount), toCents(changeAmount), paymentReference, terminalId, actor.userId ?? null, cashierName, note, barcode],
+      'INSERT INTO pos_sales (receipt_no, order_type, payment_method, payment_status, subtotal_cents, service_charge_cents, tax_amount_cents, discount_amount_cents, total_cents, tendered_amount_cents, change_amount_cents, payment_reference, terminal_id, cashier_user_id, cashier_name, note, barcode, branch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [receiptNo, orderType, paymentMethod, 'paid', toCents(subtotal), toCents(serviceCharge), toCents(taxAmount), toCents(discountAmount), toCents(total), toCents(tenderedAmount), toCents(changeAmount), paymentReference, terminalId, actor.userId ?? null, cashierName, note, barcode, resolveWriteBranchId(actor)],
     )
     const saleId = Number(inserted.lastInsertRowid)
     sqliteAdapter.execute('INSERT INTO bill_barcodes (sale_id, barcode) VALUES (?, ?)', [saleId, barcode])
@@ -367,9 +373,10 @@ export function listPosSales(actor: ActorContext, limitInput?: unknown) {
     typeof limitInput === 'number' && Number.isInteger(limitInput) && limitInput > 0
       ? Math.min(limitInput, 500)
       : 100
+  const filter = branchFilterClause('branch_id', actor)
   const sales = sqliteAdapter.query<PosSaleRow>(
-    'SELECT * FROM pos_sales ORDER BY id DESC LIMIT ?',
-    [limit],
+    `SELECT * FROM pos_sales ${filter.clause ? `WHERE ${filter.clause}` : ''} ORDER BY id DESC LIMIT ?`,
+    [...filter.params, limit],
   )
   const bySale = linesBySale(sales.map((sale) => sale.id))
   return sales.map((sale) => toPosSaleRecord(sale, bySale.get(sale.id) ?? []))
@@ -381,7 +388,11 @@ export function getPosSale(idInput: unknown, actor: ActorContext) {
   if (!Number.isInteger(id) || id <= 0) {
     throw new AppError('VALIDATION_ERROR', 'A valid sale id is required.')
   }
-  const sale = sqliteAdapter.queryOne<PosSaleRow>('SELECT * FROM pos_sales WHERE id = ?', [id])
+  const sale = sqliteAdapter.queryOne<PosSaleRow & { branch_id: number | null }>(
+    'SELECT * FROM pos_sales WHERE id = ?',
+    [id],
+  )
   if (!sale) throw new AppError('NOT_FOUND', 'POS sale not found.')
+  assertBranchAccess(actor, sale.branch_id)
   return toPosSaleRecord(sale, linesBySale([id]).get(id) ?? [])
 }

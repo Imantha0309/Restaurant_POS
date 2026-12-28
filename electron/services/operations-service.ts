@@ -1,5 +1,5 @@
 import { sqliteAdapter } from './database-adapter'
-import { requirePermission, type ActorContext } from './rbac-service'
+import { branchFilterClause, requirePermission, type ActorContext } from './rbac-service'
 import { getSettings } from './settings-service'
 import { getSyncStatus } from './sync-service'
 
@@ -75,9 +75,12 @@ export function getOperationsSnapshot(actor: ActorContext): OperationsSnapshot {
   const lateMinutes =
     typeof settings['kitchen.lateMinutes'] === 'number' ? settings['kitchen.lateMinutes'] : 15
 
+  const orderFilter = branchFilterClause('branch_id', actor)
   const openOrders = sqliteAdapter.queryOne<{ count: number }>(
     `SELECT COUNT(*) AS count FROM table_orders
-      WHERE status IN ('new', 'preparing', 'ready') AND is_kitchen_ticket = 0`,
+      WHERE status IN ('new', 'preparing', 'ready') AND is_kitchen_ticket = 0
+      ${orderFilter.clause ? `AND ${orderFilter.clause}` : ''}`,
+    orderFilter.params,
   )!.count
 
   const lateTickets = sqliteAdapter.queryOne<{ count: number }>(
@@ -96,28 +99,35 @@ export function getOperationsSnapshot(actor: ActorContext): OperationsSnapshot {
     `SELECT COUNT(*) AS count FROM dining_tables WHERE status = 'occupied'`,
   )!.count
 
+  const saleFilter = branchFilterClause('branch_id', actor)
   const posToday = sqliteAdapter.queryOne<{ count: number; total: number }>(
     `SELECT COUNT(*) AS count, COALESCE(SUM(total_cents), 0) AS total
-       FROM pos_sales WHERE created_at >= ? AND created_at < ?`,
-    [start, end],
+       FROM pos_sales WHERE created_at >= ? AND created_at < ?
+       ${saleFilter.clause ? `AND ${saleFilter.clause}` : ''}`,
+    [start, end, ...saleFilter.params],
   )!
+  const tableFilter = branchFilterClause('o.branch_id', actor)
   const tableToday = sqliteAdapter.queryOne<{ count: number; total: number }>(
     `SELECT COUNT(*) AS count, COALESCE(SUM(
         (SELECT COALESCE(SUM(unit_price_cents * quantity), 0) FROM order_lines WHERE order_id = o.id)
         + o.service_charge_cents + o.tax_amount_cents - o.discount_amount_cents
       ), 0) AS total
        FROM table_orders o
-      WHERE o.payment_status = 'paid' AND o.created_at >= ? AND o.created_at < ?`,
-    [start, end],
+      WHERE o.payment_status = 'paid' AND o.created_at >= ? AND o.created_at < ?
+      ${tableFilter.clause ? `AND ${tableFilter.clause}` : ''}`,
+    [start, end, ...tableFilter.params],
   )!
 
+  const stockFilter = branchFilterClause('branch_id', actor)
   const lowStock = sqliteAdapter
     .query<{ id: number; name: string; unit: string; stock_qty: number; reorder_level: number }>(
       `SELECT id, name, unit, stock_qty, reorder_level
          FROM inventory_items
         WHERE stock_tracked = 1 AND stock_qty <= reorder_level
+        ${stockFilter.clause ? `AND ${stockFilter.clause}` : ''}
         ORDER BY stock_qty ASC, name COLLATE NOCASE ASC
         LIMIT 20`,
+      stockFilter.params,
     )
     .map((row) => ({
       id: row.id,

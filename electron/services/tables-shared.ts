@@ -593,8 +593,12 @@ function readOrders(where: string, params: unknown[]): TableOrderRecord[] {
   return rows.map((row) => toOrder(row, linesByOrder.get(row.id) ?? []))
 }
 
-export function readOrder(orderId: number): TableOrderRecord | undefined {
-  return readOrders('o.id = ?', [orderId])[0]
+export function readOrder(orderId: number, branchIds: number[] | null = null): TableOrderRecord | undefined {
+  if (branchIds === null) return readOrders('o.id = ?', [orderId])[0]
+  return readOrders('o.id = ? AND o.branch_id IN (SELECT value FROM json_each(?))', [
+    orderId,
+    JSON.stringify(branchIds),
+  ])[0]
 }
 
 export function readReservation(reservationId: number): ReservationRecord | undefined {
@@ -626,7 +630,7 @@ export function readTableCounts(): TableCounts {
   )!
 }
 
-export function readSnapshot(): TablesSnapshot {
+export function readSnapshot(branchIds: number[] | null = null): TablesSnapshot {
   const zones = sqliteAdapter.query<ZoneRow>('SELECT * FROM zones ORDER BY sort_order, id').map(toZone)
   const tables = sqliteAdapter
     .query<TableRow>(
@@ -667,7 +671,13 @@ export function readSnapshot(): TablesSnapshot {
   const chosen = sqliteAdapter
     .query<{ id: number }>(SNAPSHOT_ORDER_IDS_SQL, [RECENT_ORDERS, RECENT_ORDERS])
     .map((row) => row.id)
-  const orders = readOrders('o.id IN (SELECT value FROM json_each(?))', [JSON.stringify(chosen)])
+  const orders =
+    branchIds === null
+      ? readOrders('o.id IN (SELECT value FROM json_each(?))', [JSON.stringify(chosen)])
+      : readOrders(
+          'o.id IN (SELECT value FROM json_each(?)) AND o.branch_id IN (SELECT value FROM json_each(?))',
+          [JSON.stringify(chosen), JSON.stringify(branchIds)],
+        )
   const activities = sqliteAdapter
     .query<ActivityRow>(SNAPSHOT_ACTIVITY_SQL, [RECENT_ACTIVITIES])
     .map(toActivity)
