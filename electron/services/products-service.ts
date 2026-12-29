@@ -1,14 +1,14 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { app } from 'electron'
 
+import { getPlatform } from '../platform/runtime'
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { toCents, toRupees } from './money'
 import { assertPolicy, isPolicyEnabled } from './policy-service'
+import { decimalToMilli, milliToNumber } from './stock-math'
 import { requirePermission as requireContextPermission, type ActorContext } from './rbac-service'
 
 export interface ProductCategoryRecord {
@@ -27,7 +27,10 @@ export interface ProductCategoryRecord {
 export interface ProductRecipeLine {
   inventoryItemId: number
   name: string
+  /** Base stock unit of the ingredient. */
   unit: string
+  /** Optional recipe unit when a conversion is configured. */
+  recipeUnit: string | null
   quantity: number
 }
 
@@ -102,7 +105,7 @@ export interface ProductInput {
   modifiers: string[]
   station: string
   taxGroup: string
-  recipe: Array<{ inventoryItemId: number; quantity: number }> | null
+  recipe: Array<{ inventoryItemId: number; quantity: number; quantityMilli: bigint; unit: string | null }> | null
   variants: Array<{ name: string; priceDelta: number; sortOrder: number }> | null
   optionGroups: Array<{
     name: string
@@ -271,13 +274,7 @@ function currentBranchId(): string {
 }
 
 export function imagesDirectory(): string {
-  try {
-    const userData = app.getPath('userData')
-    return path.join(userData, 'menu-images')
-  } catch {
-    const fallback = process.env.LANKASERVE_MENU_IMAGES || path.join(os.tmpdir(), 'lankaserve-menu-images')
-    return fallback
-  }
+  return getPlatform().paths.menuImagesDir
 }
 
 const IMAGE_MIME: Record<string, string> = {
@@ -478,6 +475,8 @@ interface RecipeRow {
   product_id: number
   inventory_item_id: number
   quantity: number
+  quantity_milli: number | null
+  pr_unit: string | null
   name: string
   unit: string
 }
@@ -487,6 +486,7 @@ function toRecipeLine(row: RecipeRow): ProductRecipeLine {
     inventoryItemId: row.inventory_item_id,
     name: row.name,
     unit: row.unit,
+    recipeUnit: row.pr_unit,
     quantity: row.quantity,
   }
 }
@@ -494,7 +494,8 @@ function toRecipeLine(row: RecipeRow): ProductRecipeLine {
 /** One query for every product's recipe, grouped in memory (no query per product). */
 function recipeLineMap(): Map<number, ProductRecipeLine[]> {
   const rows = sqliteAdapter.query<RecipeRow>(
-    `SELECT pr.product_id, pr.inventory_item_id, pr.quantity, i.name, i.unit
+    `SELECT pr.product_id, pr.inventory_item_id, pr.quantity, pr.quantity_milli, pr.unit AS pr_unit,
+            i.name, i.unit
        FROM product_recipes pr
        JOIN inventory_items i ON i.id = pr.inventory_item_id
       ORDER BY pr.product_id ASC, i.name COLLATE NOCASE ASC`,
@@ -511,7 +512,8 @@ function recipeLineMap(): Map<number, ProductRecipeLine[]> {
 function readRecipe(productId: number): ProductRecipeLine[] {
   return sqliteAdapter
     .query<RecipeRow>(
-      `SELECT pr.product_id, pr.inventory_item_id, pr.quantity, i.name, i.unit
+      `SELECT pr.product_id, pr.inventory_item_id, pr.quantity, pr.quantity_milli, pr.unit AS pr_unit,
+              i.name, i.unit
          FROM product_recipes pr
          JOIN inventory_items i ON i.id = pr.inventory_item_id
         WHERE pr.product_id = ?
@@ -523,20 +525,27 @@ function readRecipe(productId: number): ProductRecipeLine[] {
 
 function replaceRecipe(
   productId: number,
-  lines: Array<{ inventoryItemId: number; quantity: number }>,
+  lines: Array<{ inventoryItemId: number; quantity: number; quantityMilli: bigint; unit: string | null }>,
 ): void {
   sqliteAdapter.execute('DELETE FROM product_recipes WHERE product_id = ?', [productId])
   if (lines.length === 0) return
-  const placeholders = lines.map(() => '(?, ?, ?)').join(', ')
+  const placeholders = lines.map(() => '(?, ?, ?, ?, ?)').join(', ')
   sqliteAdapter.execute(
-    `INSERT INTO product_recipes (product_id, inventory_item_id, quantity) VALUES ${placeholders}`,
-    lines.flatMap((line) => [productId, line.inventoryItemId, line.quantity]),
+    `INSERT INTO product_recipes (product_id, inventory_item_id, quantity, quantity_milli, unit)
+     VALUES ${placeholders}`,
+    lines.flatMap((line) => [
+      productId,
+      line.inventoryItemId,
+      line.quantity,
+      Number(line.quantityMilli),
+      line.unit,
+    ]),
   )
 }
 
 function normalizeRecipe(
   value: unknown,
-): Array<{ inventoryItemId: number; quantity: number }> {
+): Array<{ inventoryItemId: number; quantity: number; quantityMilli: bigint; unit: string | null }> {
   if (!Array.isArray(value)) {
     throw new AppError('VALIDATION_ERROR', 'Recipe must be a list of ingredients.')
   }
@@ -546,8 +555,16 @@ function normalizeRecipe(
       `A recipe can have at most ${MAX_RECIPE_LINES} ingredients.`,
     )
   }
-  const knownItems = new Set(
-    sqliteAdapter.query<{ id: number }>('SELECT id FROM inventory_items').map((row) => row.id),
+  const itemRows = sqliteAdapter.query<{ id: number; unit: string }>(
+    'SELECT id, unit FROM inventory_items',
+  )
+  const itemById = new Map(itemRows.map((row) => [row.id, row.unit]))
+  const conversions = new Set(
+    sqliteAdapter
+      .query<{ inventory_item_id: number; unit: string }>(
+        'SELECT inventory_item_id, unit FROM inventory_unit_conversions',
+      )
+      .map((row) => `${row.inventory_item_id}:${row.unit.toLowerCase()}`),
   )
   const seen = new Set<number>()
   return value.map((entry) => {
@@ -562,18 +579,37 @@ function normalizeRecipe(
       typeof record.inventoryItemId === 'number'
         ? record.inventoryItemId
         : Number(record.inventoryItemId)
-    const quantity = typeof record.quantity === 'number' ? record.quantity : Number(record.quantity)
-    if (!Number.isInteger(inventoryItemId) || !knownItems.has(inventoryItemId)) {
+    const quantityMilli = decimalToMilli(record.quantity, 'Recipe quantity')
+    if (quantityMilli <= 0n) {
+      throw new AppError('VALIDATION_ERROR', 'Recipe quantities must be greater than zero.')
+    }
+    const baseUnit = itemById.get(inventoryItemId)
+    if (!Number.isInteger(inventoryItemId) || !baseUnit) {
       throw new AppError('VALIDATION_ERROR', 'Every recipe ingredient must be an existing stock item.')
     }
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      throw new AppError('VALIDATION_ERROR', 'Recipe quantities must be greater than zero.')
+    let unit: string | null = null
+    if (typeof record.unit === 'string' && record.unit.trim()) {
+      const requested = record.unit.trim()
+      if (requested.toLowerCase() !== baseUnit.toLowerCase()) {
+        if (!conversions.has(`${inventoryItemId}:${requested.toLowerCase()}`)) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `No conversion is configured from "${requested}" to "${baseUnit}" for this stock item.`,
+          )
+        }
+        unit = requested
+      }
     }
     if (seen.has(inventoryItemId)) {
       throw new AppError('VALIDATION_ERROR', 'A stock item can appear only once in a recipe.')
     }
     seen.add(inventoryItemId)
-    return { inventoryItemId, quantity: Math.round(quantity * 1000) / 1000 }
+    return {
+      inventoryItemId,
+      quantity: milliToNumber(quantityMilli),
+      quantityMilli,
+      unit,
+    }
   })
 }
 
