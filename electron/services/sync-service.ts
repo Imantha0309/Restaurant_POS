@@ -1,9 +1,6 @@
 ﻿import { randomUUID } from 'node:crypto'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { app, BrowserWindow, safeStorage } from 'electron'
 
+import { getPlatform } from '../platform/runtime'
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
@@ -149,23 +146,7 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-function tokenPath(): string {
-  let dir: string
-  try {
-    dir = app.getPath('userData')
-  } catch {
-    dir = process.env.LANKASERVE_USER_DATA || path.join(os.tmpdir(), 'lankaserve-pos')
-  }
-  return path.join(dir, 'sync-token.bin')
-}
-
-function encryptionAvailable(): boolean {
-  try {
-    return Boolean(safeStorage && safeStorage.isEncryptionAvailable())
-  } catch {
-    return false
-  }
-}
+const SYNC_TOKEN_NAME = 'sync-token.bin'
 
 function readConnection(): SyncConnectionRow | null {
   try {
@@ -194,42 +175,15 @@ function readState(): SyncStateRow {
 }
 
 function saveToken(token: string): void {
-  const file = tokenPath()
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  if (encryptionAvailable()) {
-    const encrypted = safeStorage.encryptString(token)
-    fs.writeFileSync(file, encrypted)
-    return
-  }
-  fs.writeFileSync(file, Buffer.from(token, 'utf8'), { mode: 0o600 })
+  getPlatform().credentials.write(SYNC_TOKEN_NAME, token)
 }
 
 function loadToken(): string | null {
-  try {
-    const file = tokenPath()
-    if (!fs.existsSync(file)) return null
-    const buf = fs.readFileSync(file)
-    if (buf.length === 0) return null
-    if (encryptionAvailable()) {
-      try {
-        return safeStorage.decryptString(buf)
-      } catch {
-        return buf.toString('utf8').trim() || null
-      }
-    }
-    return buf.toString('utf8').trim() || null
-  } catch {
-    return null
-  }
+  return getPlatform().credentials.read(SYNC_TOKEN_NAME)
 }
 
 function clearToken(): void {
-  try {
-    const file = tokenPath()
-    if (fs.existsSync(file)) fs.rmSync(file, { force: true })
-  } catch {
-    // ignore
-  }
+  getPlatform().credentials.remove(SYNC_TOKEN_NAME)
 }
 
 function normalizeServerUrl(value: unknown): string {
@@ -280,16 +234,7 @@ function setSyncState(fields: Partial<SyncStateRow>): void {
 }
 
 function notifyRenderer(): void {
-  try {
-    if (typeof BrowserWindow === 'undefined' || !BrowserWindow) return
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) {
-        window.webContents.send('sync:applied', { at: nowIso() })
-      }
-    }
-  } catch {
-    // Headless tests have no windows.
-  }
+  getPlatform().events.publish('sync:applied', { at: nowIso() })
 }
 
 export function getSyncStatus(): SyncStatus {

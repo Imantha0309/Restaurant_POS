@@ -1,16 +1,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import Database from 'better-sqlite3'
 
-import {
-  closeDatabase,
-  getDatabase,
-  getDatabasePath,
-  openDatabase,
-  runMigrations,
-  runSeeds,
-} from '../database/index'
+import { getPlatform } from '../platform/runtime'
 import { recordAudit } from './audit-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
@@ -36,26 +28,14 @@ function timestamp(): string {
 }
 
 function validateBackup(filePath: string): { migrations: number } {
-  if (!fs.existsSync(filePath)) {
-    throw new AppError('NOT_FOUND', 'Backup file was not found.')
-  }
-  let check: InstanceType<typeof Database> | undefined
-  try {
-    check = new Database(filePath, { readonly: true })
-    const integrity = check.pragma('integrity_check', { simple: true })
-    if (integrity !== 'ok') {
-      throw new AppError('INVALID_BACKUP', 'Backup failed its integrity check.')
+  const result = getPlatform().database.validateBackupFile(filePath)
+  if (!result.ok) {
+    if (result.reason === 'missing') {
+      throw new AppError('NOT_FOUND', 'Backup file was not found.')
     }
-    const migrationRow = check
-      .prepare('SELECT COUNT(*) AS count FROM schema_migrations')
-      .get() as { count: number }
-    return { migrations: migrationRow.count }
-  } catch (error) {
-    if (error instanceof AppError) throw error
     throw new AppError('INVALID_BACKUP', 'Backup failed its integrity check.')
-  } finally {
-    check?.close()
   }
+  return { migrations: result.migrations }
 }
 
 export async function createBackup(
@@ -67,7 +47,7 @@ export async function createBackup(
 
   const suffix = crypto.randomBytes(4).toString('hex')
   const filePath = path.join(backupDir, `restaurant_pos_${timestamp()}_${suffix}.db`)
-  await getDatabase().backup(filePath)
+  await getPlatform().database.backupTo(filePath)
 
   const validation = validateBackup(filePath)
   const sizeBytes = fs.statSync(filePath).size
@@ -116,10 +96,10 @@ export function restoreBackup(
 
   // Validate before touching the live database.
   validateBackup(resolvedFile)
-  const databasePath = getDatabasePath()
+  const databasePath = getPlatform().database.getActiveDatabasePath()
   const originalCopy = `${databasePath}.pre-restore`
 
-  closeDatabase()
+  getPlatform().database.close()
   fs.copyFileSync(databasePath, originalCopy)
   // Keep the pre-restore copy until a database handle is open again. If reopen
   // itself fails, the copy must survive so the data can still be recovered.
@@ -132,14 +112,13 @@ export function restoreBackup(
         fs.rmSync(sideFile, { force: true })
       }
     }
-    const db = openDatabase(databasePath)
-    runMigrations(db)
-    runSeeds(db)
+    getPlatform().database.open(databasePath)
+    getPlatform().database.migrateAndSeed()
     validateBackup(databasePath)
     databaseReopened = true
   } catch (error) {
     fs.copyFileSync(originalCopy, databasePath)
-    openDatabase(databasePath)
+    getPlatform().database.open(databasePath)
     databaseReopened = true
     throw error
   } finally {

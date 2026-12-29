@@ -852,8 +852,8 @@ export function unlockUser(
     throw new AppError('VALIDATION_ERROR', 'Valid user ids are required.')
   }
   const pin = validatePin(managerPinInput)
-  const target = sqliteAdapter.queryOne<{ id: number; username: string; email: string | null }>(
-    'SELECT id, username, email FROM users WHERE id = ?',
+  const target = sqliteAdapter.queryOne<{ id: number; username: string; email: string | null; branch_id: number | null }>(
+    'SELECT id, username, email, branch_id FROM users WHERE id = ?',
     [targetId],
   )
   if (!target) throw new AppError('NOT_FOUND', 'User was not found.')
@@ -868,6 +868,13 @@ export function unlockUser(
     !managerRoles.some((role) => ['owner', 'system_admin', 'branch_manager'].includes(role))
   ) {
     throw new AppError('FORBIDDEN', 'Only a manager or owner can unlock an account.')
+  }
+  if (
+    !managerRoles.includes('owner') &&
+    !managerRoles.includes('system_admin') &&
+    !getBranchIdsForUser(manager.id).includes(target.branch_id ?? -1)
+  ) {
+    throw new AppError('FORBIDDEN', 'This employee is in another branch.')
   }
 
   const attemptKey = pinAttemptKey(manager.id)
@@ -977,6 +984,9 @@ export function setPin(
         'FORBIDDEN',
         'A branch manager can only manage cashier, waiter or kitchen staff accounts.',
       )
+    }
+    if (!getBranchIdsForUser(actor.userId).includes(target.branch_id ?? -1)) {
+      throw new AppError('FORBIDDEN', 'This employee is in another branch.')
     }
   }
 
