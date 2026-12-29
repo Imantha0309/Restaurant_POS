@@ -67,6 +67,7 @@ export function MenuPickerDialog({
       }
       const modifier = [option, note.trim()].filter(Boolean).join(' · ') || null
       await api.addOrderLine(token, orderId, {
+        productId: selected.id,
         name: selected.name,
         unitPrice: selected.price,
         quantity,

@@ -33,22 +33,24 @@ export const SAMPLE_TABLES_SNAPSHOT: TablesSnapshot = {
     {
       id: 101, orderNo: 'BR1-TERM-01-000101', tableId: 2, tableName: 'T-02', customerId: 1, customerName: 'Walk-in',
       reservationId: null, orderType: 'dine_in', status: 'preparing', paymentStatus: 'unpaid', paymentMethod: null,
-      cashierName: 'Owner', discountAmount: 0, serviceCharge: 0, taxAmount: 0, note: 'Less spicy',
+      cashierUserId: null, cashierName: 'Owner', discountAmount: 0, serviceCharge: 0, taxAmount: 0, note: 'Less spicy',
       isSplit: false, mergedIntoOrderId: null, createdAt: iso(35), billPrintedAt: null, completedAt: null,
       lines: [
         { id: 1001, orderId: 101, name: 'Chicken Kottu', unitPrice: 850, quantity: 2, modifier: 'Spicy', imageRef: null, sortOrder: 0 },
         { id: 1002, orderId: 101, name: 'Lime Juice', unitPrice: 250, quantity: 2, modifier: null, imageRef: null, sortOrder: 1 },
       ],
+      payments: [],
     },
     {
       id: 102, orderNo: 'BR1-TERM-01-000102', tableId: 6, tableName: 'T-06', customerId: 2, customerName: 'Nadeesha Perera',
       reservationId: null, orderType: 'dine_in', status: 'new', paymentStatus: 'unpaid', paymentMethod: null,
-      cashierName: 'Owner', discountAmount: 0, serviceCharge: 0, taxAmount: 0, note: null,
+      cashierUserId: null, cashierName: 'Owner', discountAmount: 0, serviceCharge: 0, taxAmount: 0, note: null,
       isSplit: false, mergedIntoOrderId: null, createdAt: iso(10), billPrintedAt: null, completedAt: null,
       lines: [
         { id: 1003, orderId: 102, name: 'Seafood Fried Rice', unitPrice: 1200, quantity: 2, modifier: null, imageRef: null, sortOrder: 0 },
         { id: 1004, orderId: 102, name: 'Chocolate Milkshake', unitPrice: 450, quantity: 2, modifier: null, imageRef: null, sortOrder: 1 },
       ],
+      payments: [],
     },
   ],
   activities: [

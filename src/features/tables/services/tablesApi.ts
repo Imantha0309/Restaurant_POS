@@ -233,6 +233,7 @@ export async function addOrderLine(
     quantity: number
     modifier: string | null
     station?: string
+    productId?: string | null
   },
 ): Promise<TableOrderRecord> {
   return unwrap(await api().orders.addLine(token, orderId, line))

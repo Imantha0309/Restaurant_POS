@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 
 import { AppIcon } from '../../components/common/AppIcon'
+import { usingBrowserMock } from '../../services/ipc'
 import type { AuthIdentity } from '../../types/electron-api'
 import type { AppView } from '../shell/navigation'
 import {
@@ -112,7 +113,7 @@ export function TablesPage({
 
   // Browser-only demo mode keeps the sample-data page interactive in `npm run dev`.
   // In Electron, a missing session is preview mode: read-only, with a sign-in prompt.
-  const isDemoMode = typeof window !== 'undefined' && !window.electronAPI
+  const isDemoMode = usingBrowserMock()
   const permissions = identity?.permissions ?? EMPTY_PERMISSIONS
   const canManage = isDemoMode || permissions.includes('tables.manage')
   const canOperate = isDemoMode || canManage || permissions.includes('tables.operate')
@@ -336,7 +337,7 @@ export function TablesPage({
 
   function addLine(
     order: TableOrderRecord,
-    line: { name: string; unitPrice: number; quantity: number; modifier: string | null },
+    line: { name: string; unitPrice: number; quantity: number; modifier: string | null; productId?: string | null },
   ) {
     void requireWrite(
       'tables.operate',

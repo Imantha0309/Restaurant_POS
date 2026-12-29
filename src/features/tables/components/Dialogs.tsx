@@ -793,7 +793,7 @@ interface CatalogPickerProduct {
 interface CatalogPickerDialogProps {
   products: CatalogPickerProduct[]
   busy: boolean
-  onPick: (item: { name: string; unitPrice: number; quantity: number; modifier: string | null }) => void
+  onPick: (item: { name: string; unitPrice: number; quantity: number; modifier: string | null; productId?: string | null }) => void
   onClose: () => void
 }
 
@@ -825,7 +825,7 @@ export function CatalogPickerDialog({ products, busy, onPick, onClose }: Catalog
                 type="button"
                 className="tables-catalog-item"
                 disabled={busy}
-                onClick={() => onPick({ name: product.name, unitPrice: product.price, quantity: 1, modifier: null })}
+                onClick={() => onPick({ name: product.name, unitPrice: product.price, quantity: 1, modifier: null, productId: product.id })}
               >
                 <span>
                   <strong>{product.name}</strong>
