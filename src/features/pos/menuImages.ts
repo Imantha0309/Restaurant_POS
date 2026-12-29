@@ -1,4 +1,4 @@
-const foodImages = import.meta.glob('../../../assets/food/*.{jpg,jpeg,png,webp}', {
+const foodImages = import.meta.glob('../../assets/food/*.{jpg,jpeg,png,webp}', {
   eager: true,
   import: 'default',
 }) as Record<string, string>

@@ -362,10 +362,15 @@ export function storeImageReference(value: unknown, key: string): string | null 
   return trimmed
 }
 
+// Upload filenames carry a content hash, so a ref's bytes never change.
+const imageDataUrls = new Map<string, string>()
+
 export function readImageDataUrl(ref: string | null): string | null {
   if (!ref) return null
   if (ref.startsWith('data:')) return ref
   if (ref.startsWith('local:')) {
+    const cached = imageDataUrls.get(ref)
+    if (cached) return cached
     const filename = ref.slice('local:'.length)
     if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return null
     try {
@@ -373,7 +378,9 @@ export function readImageDataUrl(ref: string | null): string | null {
       if (!fs.existsSync(file)) return null
       const ext = path.extname(filename).toLowerCase()
       const mime = IMAGE_MIME[ext] ?? 'image/png'
-      return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`
+      const url = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`
+      imageDataUrls.set(ref, url)
+      return url
     } catch {
       return null
     }
@@ -403,15 +410,17 @@ function toCategoryRecord(row: CategoryRow): ProductCategoryRecord {
   }
 }
 
-function effectivePriceCents(row: ProductRow): number {
-  const canOverride = isPolicyEnabled('menu.overridePrices')
+function effectivePriceCents(row: ProductRow, canOverride: boolean): number {
   if (canOverride && row.price_override_cents !== null && row.price_override_cents !== undefined) {
     return row.price_override_cents
   }
   return row.price_cents
 }
 
-function toProductRecord(row: ProductRow): ProductRecord {
+function toProductRecord(
+  row: ProductRow,
+  canOverride = isPolicyEnabled('menu.overridePrices'),
+): ProductRecord {
   const overrideCents =
     row.price_override_cents !== null && row.price_override_cents !== undefined
       ? row.price_override_cents
@@ -426,9 +435,9 @@ function toProductRecord(row: ProductRow): ProductRecord {
     categoryId: row.category_id,
     categoryKey: row.category_key ?? 'hot-dishes',
     categoryLabel: row.category_name ?? 'Menu',
-    price: toRupees(effectivePriceCents(row)),
+    price: toRupees(effectivePriceCents(row, canOverride)),
     basePrice: toRupees(row.price_cents),
-    effectivePrice: toRupees(effectivePriceCents(row)),
+    effectivePrice: toRupees(effectivePriceCents(row, canOverride)),
     priceOverride: overrideCents === null ? null : toRupees(overrideCents),
     costPrice: toRupees(row.cost_price_cents),
     image: readImageDataUrl(row.image_ref) ?? '',
@@ -1114,10 +1123,11 @@ export function archiveCategory(idInput: unknown, archived: boolean, actor: Acto
 export function listProducts(): ProductRecord[] {
   const recipes = recipeLineMap()
   const extras = readMenuExtras()
+  const canOverride = isPolicyEnabled('menu.overridePrices')
   return sqliteAdapter
     .query<ProductRow>(`${SELECT_PRODUCTS} ORDER BY p.sort_order ASC, p.name COLLATE NOCASE ASC, p.id ASC`)
     .map((row) => ({
-      ...toProductRecord(row),
+      ...toProductRecord(row, canOverride),
       recipe: recipes.get(row.id) ?? [],
       variants: extras.variants.get(row.id) ?? [],
       optionGroups: extras.optionGroups.get(row.id) ?? [],
@@ -1421,7 +1431,7 @@ export function findProductForSale(productId: string): SellingProduct | null {
     id: row.id,
     uid: row.uid,
     name: row.name,
-    priceCents: effectivePriceCents(row),
+    priceCents: effectivePriceCents(row, isPolicyEnabled('menu.overridePrices')),
     isSoldOut: row.is_sold_out === 1,
     isArchived: row.is_archived === 1,
     variants: (extras.variants.get(row.id) ?? []).map((variant) => ({

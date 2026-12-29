@@ -5,13 +5,14 @@ import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { assertPolicy } from './policy-service'
 import {
+  getBranchIdsForUser,
   getPermissionsForUser,
   getRolesForUser,
+  isGlobalActor,
   requirePermission as requireContextPermission,
-  ROLE_KEYS,
+  setUserRoles,
   type ActorContext,
   type PermissionContext,
-  type RoleKey,
 } from './rbac-service'
 
 const SESSION_DURATION_HOURS = 4
@@ -66,6 +67,12 @@ interface UserRow {
   origin_branch_uid?: string
   rename_required?: number
   pending_username?: string | null
+  created_at?: string
+  branch_id?: number | null
+  phone?: string
+  employee_id?: string | null
+  employment_status?: string
+  profile_image?: string | null
 }
 
 interface SessionRow {
@@ -79,6 +86,7 @@ export interface AuthIdentity extends PermissionContext {
   userId: number
   username: string
   fullName: string
+  branchIds: number[]
 }
 
 export interface PublicUser {
@@ -91,6 +99,12 @@ export interface PublicUser {
   origin?: 'branch' | 'head_office'
   renameRequired?: boolean
   pendingUsername?: string | null
+  branchId?: number | null
+  branchName?: string | null
+  phone?: string
+  employeeId?: string | null
+  employmentStatus?: string
+  createdAt?: string
 }
 
 /** Minimal identity shown on the PIN sign-in screen. */
@@ -102,6 +116,12 @@ export interface PinUser {
 }
 
 function toPublicUser(user: UserRow): PublicUser {
+  const branchName =
+    user.branch_id == null
+      ? null
+      : (sqliteAdapter.queryOne<{ name: string }>('SELECT name FROM branches WHERE id = ?', [
+          user.branch_id,
+        ])?.name ?? null)
   return {
     id: user.id,
     username: user.username,
@@ -112,6 +132,12 @@ function toPublicUser(user: UserRow): PublicUser {
     origin: user.origin === 'head_office' ? 'head_office' : 'branch',
     renameRequired: user.rename_required === 1,
     pendingUsername: user.pending_username ?? null,
+    branchId: user.branch_id ?? null,
+    branchName,
+    phone: user.phone ?? '',
+    employeeId: user.employee_id ?? null,
+    employmentStatus: user.employment_status ?? 'active',
+    createdAt: user.created_at,
   }
 }
 
@@ -218,12 +244,17 @@ export function verifyPassword(password: string, salt: string, expectedHash: str
 }
 
 function identityFor(user: UserRow): AuthIdentity {
+  const roles = getRolesForUser(user.id)
   return {
     userId: user.id,
     username: user.username,
     fullName: user.full_name,
-    roles: getRolesForUser(user.id),
+    roles,
     permissions: getPermissionsForUser(user.id),
+    branchIds:
+      roles.includes('owner') || roles.includes('system_admin')
+        ? []
+        : getBranchIdsForUser(user.id),
   }
 }
 
@@ -379,8 +410,84 @@ export function requirePermission(token: unknown, permission: string): AuthIdent
   return identity
 }
 
-export function listUsers(): PublicUser[] {
-  return sqliteAdapter.query<UserRow>('SELECT * FROM users ORDER BY id').map(toPublicUser)
+export function listUsers(actor?: ActorContext): PublicUser[] {
+  const rows = sqliteAdapter.query<UserRow>('SELECT * FROM users ORDER BY id')
+  if (!actor || isGlobalActor(actor)) return rows.map(toPublicUser)
+  const branchIds = getBranchIdsForUser(actor.userId)
+  return rows
+    .filter((user) => user.branch_id != null && branchIds.includes(user.branch_id))
+    .map(toPublicUser)
+}
+
+function resolveBranchForNewUser(actor: ActorContext, requested: unknown): number {
+  const branches = sqliteAdapter.query<{ id: number; is_active: number }>(
+    'SELECT id, is_active FROM branches ORDER BY id',
+  )
+  let branchId: number | null = null
+  if (requested !== undefined && requested !== null && requested !== '') {
+    if (typeof requested !== 'number' || !Number.isInteger(requested)) {
+      throw new AppError('VALIDATION_ERROR', 'Branch id must be a whole number.')
+    }
+    branchId = requested
+  }
+  const ownBranch = getBranchIdsForUser(actor.userId)[0] ?? null
+  if (!isGlobalActor(actor)) {
+    if (branchId !== null && branchId !== ownBranch) {
+      throw new AppError('FORBIDDEN', 'You can only add employees to your own branch.')
+    }
+    branchId = ownBranch
+  }
+  if (branchId === null) {
+    branchId = branches.find((branch) => branch.is_active !== 0)?.id ?? branches[0]?.id ?? null
+  }
+  if (branchId === null) throw new AppError('VALIDATION_ERROR', 'Create a branch first.')
+  const branch = branches.find((item) => item.id === branchId)
+  if (!branch) throw new AppError('VALIDATION_ERROR', 'Branch was not found.')
+  if (!isGlobalActor(actor) && branch.is_active === 0) {
+    throw new AppError('VALIDATION_ERROR', 'This branch is inactive.')
+  }
+  return branchId
+}
+
+function resolveRolesForNewUser(
+  roleKeysInput: unknown,
+  actor: ActorContext,
+): string[] {
+  if (!Array.isArray(roleKeysInput) || roleKeysInput.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'At least one role is required.')
+  }
+  const roleKeys = [...new Set(roleKeysInput.map((key) => {
+    if (typeof key !== 'string' || key.trim().length === 0) {
+      throw new AppError('VALIDATION_ERROR', 'Unknown role in role list.')
+    }
+    return key.trim()
+  }))]
+  for (const key of roleKeys) {
+    const role = sqliteAdapter.queryOne<{ id: number; is_active: number }>(
+      'SELECT id, is_active FROM roles WHERE key = ?',
+      [key],
+    )
+    if (!role || role.is_active === 0) {
+      throw new AppError('VALIDATION_ERROR', `Role is not available: ${key}`)
+    }
+  }
+  if (roleKeys.includes('owner') || roleKeys.includes('system_admin')) {
+    throw new AppError(
+      'FORBIDDEN',
+      'A branch cannot create an owner or system administrator account.',
+    )
+  }
+  if (!isGlobalActor(actor)) {
+    const managerRoles = new Set(['cashier', 'waiter', 'kitchen_staff'])
+    const disallowed = roleKeys.filter((key) => !managerRoles.has(key))
+    if (disallowed.length > 0) {
+      throw new AppError(
+        'FORBIDDEN',
+        'A branch manager can only create cashier, waiter or kitchen staff accounts.',
+      )
+    }
+  }
+  return roleKeys
 }
 
 export function createUser(
@@ -390,6 +497,10 @@ export function createUser(
     email?: unknown
     password: unknown
     roleKeys: unknown
+    branchId?: unknown
+    phone?: unknown
+    employeeId?: unknown
+    employmentStatus?: unknown
   },
   actor: ActorContext,
 ): PublicUser {
@@ -405,31 +516,17 @@ export function createUser(
   }
   const fullName = input.fullName.trim()
   const email = validateEmail(input.email)
-
-  if (!Array.isArray(input.roleKeys) || input.roleKeys.length === 0) {
-    throw new AppError('VALIDATION_ERROR', 'At least one role is required.')
-  }
-  const roleKeys = input.roleKeys.map((key) => {
-    if (typeof key !== 'string' || !ROLE_KEYS.includes(key as RoleKey)) {
-      throw new AppError('VALIDATION_ERROR', 'Unknown role in role list.')
-    }
-    return key
-  })
-  if (roleKeys.includes('owner') || roleKeys.includes('system_admin')) {
-    throw new AppError(
-      'FORBIDDEN',
-      'A branch cannot create an owner or system administrator account.',
-    )
-  }
-  if (!isOwnerLevel(actor)) {
-    const disallowed = roleKeys.filter((key) => !MANAGER_MANAGEABLE_ROLES.has(key))
-    if (disallowed.length > 0) {
-      throw new AppError(
-        'FORBIDDEN',
-        'A branch manager can only create cashier, waiter or kitchen staff accounts.',
-      )
-    }
-  }
+  const phone = typeof input.phone === 'string' ? input.phone.trim().slice(0, 40) : ''
+  const employeeId =
+    typeof input.employeeId === 'string' && input.employeeId.trim().length > 0
+      ? input.employeeId.trim().slice(0, 40)
+      : null
+  const employmentStatus =
+    input.employmentStatus === 'inactive' || input.employmentStatus === 'suspended'
+      ? input.employmentStatus
+      : 'active'
+  const roleKeys = resolveRolesForNewUser(input.roleKeys, actor)
+  const branchId = resolveBranchForNewUser(actor, input.branchId)
 
   const newUserId = sqliteAdapter.transaction(() => {
     const duplicate = sqliteAdapter.queryOne<{ id: number }>(
@@ -448,16 +545,30 @@ export function createUser(
         throw new AppError('VALIDATION_ERROR', 'That email is already in use.')
       }
     }
+    if (employeeId !== null) {
+      const duplicateEmployee = sqliteAdapter.queryOne<{ id: number }>(
+        'SELECT id FROM users WHERE employee_id = ?',
+        [employeeId],
+      )
+      if (duplicateEmployee) {
+        throw new AppError('VALIDATION_ERROR', 'That employee ID is already in use.')
+      }
+    }
 
     const { hash, salt } = hashPassword(password)
     const created = sqliteAdapter.execute(
       `INSERT INTO users
-         (username, full_name, email, password_hash, password_salt, is_active, origin,
-          origin_branch_uid, role_keys_json)
-       VALUES (?, ?, ?, ?, ?, 1, 'branch', ?, ?)`,
-      [username, fullName, email, hash, salt, currentBranchId(), JSON.stringify(roleKeys)],
+         (username, full_name, email, phone, employee_id, employment_status, password_hash, password_salt,
+          is_active, origin, origin_branch_uid, role_keys_json, branch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'branch', ?, ?, ?)`,
+      [username, fullName, email, phone, employeeId, employmentStatus, hash, salt,
+        currentBranchId(), JSON.stringify(roleKeys), branchId],
     )
     const userId = created.lastInsertRowid
+    sqliteAdapter.execute(
+      'INSERT OR IGNORE INTO user_branch_assignments (user_id, branch_id, is_primary) VALUES (?, ?, 1)',
+      [userId, branchId],
+    )
     for (const roleKey of roleKeys) {
       const role = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM roles WHERE key = ?', [
         roleKey,
@@ -476,15 +587,177 @@ export function createUser(
   const user = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [newUserId])!
   recordAudit({
     userId: actor.userId,
+    branchId,
     action: 'user.created',
     module: 'users',
     recordRef: `user:${user.id}`,
-    after: { username: user.username, fullName: user.full_name, roles: roleKeys },
+    after: { username: user.username, fullName: user.full_name, roles: roleKeys, branchId },
   })
   return {
     ...toPublicUser(user),
     roles: roleKeys,
   }
+}
+
+/** Edit an employee, their roles and branch (owner) or their own branch staff (manager). */
+export function updateUser(
+  userIdInput: unknown,
+  input: {
+    fullName?: unknown
+    email?: unknown
+    phone?: unknown
+    employeeId?: unknown
+    employmentStatus?: unknown
+    branchId?: unknown
+    roleKeys?: unknown
+  },
+  actor: ActorContext,
+): PublicUser {
+  requireContextPermission(actor, 'users.manage')
+  assertPolicy('staff.manageLocal')
+  const userId = typeof userIdInput === 'number' ? userIdInput : Number(userIdInput)
+  if (!Number.isInteger(userId) || userId <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
+  }
+  const before = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [userId])
+  if (!before) throw new AppError('NOT_FOUND', 'User not found.')
+  if (before.origin === 'head_office') {
+    throw new AppError('FORBIDDEN', 'Head office accounts cannot be changed at a branch.')
+  }
+  const beforeRoles = getRolesForUser(userId)
+  if (!isGlobalActor(actor)) {
+    const managerRoles = new Set(['cashier', 'waiter', 'kitchen_staff'])
+    if (beforeRoles.some((key) => !managerRoles.has(key))) {
+      throw new AppError('FORBIDDEN', 'A branch manager can only manage branch staff accounts.')
+    }
+    const ownBranch = getBranchIdsForUser(actor.userId)[0] ?? null
+    if (before.branch_id !== ownBranch) {
+      throw new AppError('FORBIDDEN', 'This employee is in another branch.')
+    }
+    if (input.branchId !== undefined && input.branchId !== null && input.branchId !== '' && input.branchId !== ownBranch) {
+      throw new AppError('FORBIDDEN', 'A branch manager cannot move an employee to another branch.')
+    }
+  }
+  const fullName =
+    input.fullName === undefined
+      ? before.full_name
+      : typeof input.fullName === 'string' && input.fullName.trim().length > 0
+        ? input.fullName.trim().slice(0, MAX_FULL_NAME_LENGTH)
+        : (() => { throw new AppError('VALIDATION_ERROR', 'Full name is required.') })()
+  const email = input.email === undefined ? (before.email ?? null) : validateEmail(input.email)
+  const phone = input.phone === undefined ? (before.phone ?? '') : typeof input.phone === 'string' ? input.phone.trim().slice(0, 40) : ''
+  const employeeId =
+    input.employeeId === undefined
+      ? (before.employee_id ?? null)
+      : typeof input.employeeId === 'string' && input.employeeId.trim().length > 0
+        ? input.employeeId.trim().slice(0, 40)
+        : null
+  const employmentStatus =
+    input.employmentStatus === undefined
+      ? (before.employment_status ?? 'active')
+      : input.employmentStatus === 'inactive' || input.employmentStatus === 'suspended'
+        ? input.employmentStatus
+        : 'active'
+  const branchId = input.branchId === undefined
+    ? (before.branch_id ?? null)
+    : resolveBranchForNewUser(actor, input.branchId)
+
+  if (input.roleKeys !== undefined) {
+    if (!Array.isArray(input.roleKeys) || input.roleKeys.length === 0) {
+      throw new AppError('VALIDATION_ERROR', 'At least one role is required.')
+    }
+    if (beforeRoles.includes('owner') && !isGlobalActor(actor)) {
+      throw new AppError('FORBIDDEN', 'Only an owner can change an owner account.')
+    }
+  }
+
+  sqliteAdapter.transaction(() => {
+    if (email !== null) {
+      const duplicateEmail = sqliteAdapter.queryOne<{ id: number }>(
+        'SELECT id FROM users WHERE lower(email) = ? AND id <> ?',
+        [email, userId],
+      )
+      if (duplicateEmail) throw new AppError('VALIDATION_ERROR', 'That email is already in use.')
+    }
+    if (employeeId !== null) {
+      const duplicateEmployee = sqliteAdapter.queryOne<{ id: number }>(
+        'SELECT id FROM users WHERE employee_id = ? AND id <> ?',
+        [employeeId, userId],
+      )
+      if (duplicateEmployee) throw new AppError('VALIDATION_ERROR', 'That employee ID is already in use.')
+    }
+    sqliteAdapter.execute(
+      `UPDATE users SET full_name = ?, email = ?, phone = ?, employee_id = ?, employment_status = ?,
+              branch_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      [fullName, email, phone, employeeId, employmentStatus, branchId, userId],
+    )
+    if (branchId !== null) {
+      sqliteAdapter.execute('DELETE FROM user_branch_assignments WHERE user_id = ?', [userId])
+      sqliteAdapter.execute(
+        'INSERT OR IGNORE INTO user_branch_assignments (user_id, branch_id, is_primary) VALUES (?, ?, 1)',
+        [userId, branchId],
+      )
+    }
+    if (input.roleKeys !== undefined) {
+      const roleKeys = resolveRolesForNewUser(input.roleKeys, actor)
+      // Owner can assign any active role when editing (except owner itself via create rules).
+      if (isGlobalActor(actor)) {
+        for (const key of roleKeys) {
+          const role = sqliteAdapter.queryOne<{ id: number; is_active: number }>('SELECT id, is_active FROM roles WHERE key = ?', [key])
+          if (!role || role.is_active === 0) throw new AppError('VALIDATION_ERROR', `Role is not available: ${key}`)
+        }
+      }
+      setUserRoles(userId, roleKeys, actor)
+    }
+  })
+  const after = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [userId])!
+  recordAudit({
+    userId: actor.userId,
+    branchId,
+    action: 'user.updated',
+    module: 'users',
+    recordRef: `user:${userId}`,
+    before: { fullName: before.full_name, email: before.email, phone: before.phone, employeeId: before.employee_id, branchId: before.branch_id, roles: beforeRoles },
+    after: { fullName: after.full_name, email: after.email, phone: after.phone, employeeId: after.employee_id, branchId: after.branch_id, roles: getRolesForUser(userId) },
+  })
+  return toPublicUser(after)
+}
+
+/** Owner or manager sets a new password for an employee; active sessions end. */
+export function resetPassword(
+  userIdInput: unknown,
+  newPasswordInput: unknown,
+  actor: ActorContext,
+): { reset: boolean; userId: number } {
+  requireContextPermission(actor, 'users.manage')
+  const userId = typeof userIdInput === 'number' ? userIdInput : Number(userIdInput)
+  if (!Number.isInteger(userId) || userId <= 0) throw new AppError('VALIDATION_ERROR', 'User id must be a whole number.')
+  if (typeof newPasswordInput !== 'string' || newPasswordInput.length < 8 || newPasswordInput.length > MAX_PASSWORD_LENGTH) {
+    throw new AppError('VALIDATION_ERROR', 'Password must be 8-128 characters.')
+  }
+  const target = sqliteAdapter.queryOne<UserRow>('SELECT * FROM users WHERE id = ?', [userId])
+  if (!target) throw new AppError('NOT_FOUND', 'User not found.')
+  if (target.origin === 'head_office') throw new AppError('FORBIDDEN', 'Head office accounts cannot be changed at a branch.')
+  if (!isGlobalActor(actor)) {
+    const managerRoles = new Set(['cashier', 'waiter', 'kitchen_staff'])
+    if (getRolesForUser(userId).some((key) => !managerRoles.has(key))) {
+      throw new AppError('FORBIDDEN', 'A branch manager can only reset branch staff passwords.')
+    }
+    if (!getBranchIdsForUser(actor.userId).includes(target.branch_id ?? -1)) {
+      throw new AppError('FORBIDDEN', 'This employee is in another branch.')
+    }
+  }
+  const { hash, salt } = hashPassword(newPasswordInput)
+  sqliteAdapter.execute(
+    `UPDATE users SET password_hash = ?, password_salt = ?, updated_at = datetime('now') WHERE id = ?`,
+    [hash, salt, userId],
+  )
+  sqliteAdapter.execute(
+    `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
+    [userId],
+  )
+  recordAudit({ userId: actor.userId, action: 'user.password_reset', module: 'users', recordRef: `user:${userId}` })
+  return { reset: true, userId }
 }
 
 export function setUserActive(
@@ -514,6 +787,9 @@ export function setUserActive(
         'FORBIDDEN',
         'A branch manager can only manage cashier, waiter or kitchen staff accounts.',
       )
+    }
+    if (!getBranchIdsForUser(actor.userId).includes(before.branch_id ?? -1)) {
+      throw new AppError('FORBIDDEN', 'This employee is in another branch.')
     }
   }
   if (!isActive) {

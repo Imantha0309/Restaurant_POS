@@ -3,6 +3,7 @@ import { useActionState, useEffect, useEffectEvent, useRef, useState } from 'rea
 import { AppIcon } from '../../../components/common/AppIcon'
 import { PinPad } from '../../../components/common/PinPad'
 import type { PinUser } from '../../../types/electron-api'
+import { groupUsersByRole, type RoleGroup } from '../../auth/roleGroups'
 
 interface SignInDialogProps {
   error: string | null
@@ -43,6 +44,7 @@ export function SignInDialog({
 
   // PIN flow: choose the person, enter the PIN, then change it if it was temporary.
   const [pinUsers, setPinUsers] = useState<PinUser[] | null>(null)
+  const [roleKey, setRoleKey] = useState<string | null>(null)
   const [selectedUser, setSelectedUser] = useState<PinUser | null>(null)
   const [pin, setPin] = useState('')
   const [pinBusy, setPinBusy] = useState(false)
@@ -96,12 +98,35 @@ export function SignInDialog({
     }
   }
 
+  const roleGroups = groupUsersByRole(pinUsers ?? [])
+  const activeGroup = roleGroups.find((group) => group.key === roleKey) ?? null
+  const roleUsers = activeGroup?.users ?? []
+
   const openPinMode = () => {
     setMethod('pin')
     setPinError(null)
+    setRoleKey(null)
     setSelectedUser(null)
     setPin('')
     void ensurePinUsers()
+  }
+
+  const chooseRole = (group: RoleGroup) => {
+    setPinError(null)
+    setRoleKey(group.key)
+    setPin('')
+    if (group.users.length === 1) {
+      setSelectedUser(group.users[0])
+    } else {
+      setSelectedUser(null)
+    }
+  }
+
+  const backFromPin = () => {
+    setSelectedUser(null)
+    setPin('')
+    setPinError(null)
+    if (!activeGroup || activeGroup.users.length <= 1) setRoleKey(null)
   }
 
   // The locked screen opens straight in PIN mode, so load the users without a click.
@@ -237,25 +262,48 @@ export function SignInDialog({
         <p className="shell-auth-hint">Loading users…</p>
       ) : pinUsers.length === 0 ? (
         <p className="shell-auth-hint">No active users.</p>
-      ) : (
-        pinUsers.map((user) => (
-          <button
-            key={user.id}
-            type="button"
-            disabled={!user.hasPin}
-            onClick={() => {
-              setSelectedUser(user)
-              setPin('')
-              setPinError(null)
-            }}
-          >
-            <span>{user.fullName}</span>
+      ) : activeGroup === null ? (
+        roleGroups.map((group) => (
+          <button key={group.key} type="button" onClick={() => chooseRole(group)}>
+            <span>{group.label}</span>
             <small>
-              {user.roles.join(', ')}
-              {user.hasPin ? '' : ' · no PIN set'}
+              {group.users.length === 1
+                ? group.users[0].fullName
+                : `${group.users.length} accounts`}
             </small>
           </button>
         ))
+      ) : (
+        <>
+          <button
+            type="button"
+            className="shell-auth-back"
+            onClick={() => {
+              setRoleKey(null)
+              setPinError(null)
+            }}
+          >
+            ← Roles
+          </button>
+          {roleUsers.map((user) => (
+            <button
+              key={user.id}
+              type="button"
+              disabled={!user.hasPin}
+              onClick={() => {
+                setSelectedUser(user)
+                setPin('')
+                setPinError(null)
+              }}
+            >
+              <span>{user.fullName}</span>
+              <small>
+                {user.roles.join(', ')}
+                {user.hasPin ? '' : ' · no PIN set'}
+              </small>
+            </button>
+          ))}
+        </>
       )}
       {shownError ? (
         <p className="shell-auth-error" role="alert">
@@ -265,16 +313,8 @@ export function SignInDialog({
     </div>
   ) : (
     <div className="shell-auth-pin">
-      <button
-        type="button"
-        className="shell-auth-back"
-        onClick={() => {
-          setSelectedUser(null)
-          setPin('')
-          setPinError(null)
-        }}
-      >
-        ← {selectedUser.fullName}
+      <button type="button" className="shell-auth-back" onClick={backFromPin}>
+        ← {activeGroup && roleUsers.length > 1 ? activeGroup.label : 'Roles'}
       </button>
       {shownError ? (
         <p className="shell-auth-error" role="alert">

@@ -62,10 +62,22 @@ export function seedDemoAccounts(options: { force?: boolean } = {}): DemoAccount
   const actor = ownerActor()
 
   return DEMO_ACCOUNTS.map((account) => {
-    let user = sqliteAdapter.queryOne<{ id: number; pin_hash: string | null }>(
-      'SELECT id, pin_hash FROM users WHERE username = ?',
+    let user = sqliteAdapter.queryOne<{ id: number; username: string; pin_hash: string | null }>(
+      'SELECT id, username, pin_hash FROM users WHERE username = ?',
       [account.username],
     )
+    // A real owner may already exist under another username. User rules forbid
+    // creating a second owner, so add the PIN to that owner instead.
+    if (!user && account.roles.includes('owner')) {
+      user = sqliteAdapter.queryOne<{ id: number; username: string; pin_hash: string | null }>(
+        `SELECT u.id, u.username, u.pin_hash FROM users u
+           JOIN user_roles ur ON ur.user_id = u.id
+           JOIN roles r ON r.id = ur.role_id
+          WHERE r.key = 'owner'
+          ORDER BY u.id
+          LIMIT 1`,
+      )
+    }
     const created = !user
     if (!user) {
       const newUser = createUser(
@@ -77,7 +89,7 @@ export function seedDemoAccounts(options: { force?: boolean } = {}): DemoAccount
         },
         actor,
       )
-      user = { id: newUser.id, pin_hash: null }
+      user = { id: newUser.id, username: newUser.username, pin_hash: null }
     }
     if (!user.pin_hash) {
       setPin(user.id, account.pin, actor)
@@ -87,6 +99,6 @@ export function seedDemoAccounts(options: { force?: boolean } = {}): DemoAccount
         [user.id],
       )
     }
-    return { username: account.username, pin: account.pin, created }
+    return { username: user.username, pin: account.pin, created }
   })
 }

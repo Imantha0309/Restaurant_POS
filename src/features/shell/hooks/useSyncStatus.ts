@@ -1,4 +1,5 @@
-﻿import { useCallback, useEffect, useState } from 'react'
+﻿import { keepIfSame } from '../../../utils/keepIfSame'
+import { useCallback, useEffect, useState } from 'react'
 
 import { getElectronApi, unwrap } from '../../../services/ipc'
 import type { SyncStatus } from '../../../types/electron-api'
@@ -102,7 +103,7 @@ export function useSyncStatus(token: string | null): SyncActions {
       setError(null)
       const api = getElectronApi()
       const next = unwrap(await api.sync.status())
-      setStatus(next)
+      setStatus(keepIfSame(next))
     } catch (err) {
       // keep last known status; UI should remain quiet on transient errors
       setError(err instanceof Error ? err.message : 'Failed to read sync status.')

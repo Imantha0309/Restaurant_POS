@@ -34,6 +34,8 @@ const SettingsPage = lazy(() => import('../settings/SettingsPage').then((m) => (
 const DeliveryOrdersPage = lazy(() => import('../delivery/DeliveryOrdersPage').then((m) => ({ default: m.DeliveryOrdersPage })))
 const StaffPage = lazy(() => import('../staff/StaffPage').then((m) => ({ default: m.StaffPage })))
 const KitchenPage = lazy(() => import('../kitchen/KitchenPage').then((m) => ({ default: m.KitchenPage })))
+const EmployeesPage = lazy(() => import('../employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage })))
+const RolesPage = lazy(() => import('../roles/RolesPage').then((m) => ({ default: m.RolesPage })))
 
 /** Screens that need a feature flag and a permission. */
 const GATES: Partial<Record<AppView, { feature: string; permission: string; label: string }>> = {
@@ -47,6 +49,8 @@ const GATES: Partial<Record<AppView, { feature: string; permission: string; labe
   kitchen: { feature: 'kitchen_kot', permission: 'kitchen.view', label: 'Kitchen Display' },
   reports: { feature: 'reports_analytics', permission: 'reports.view', label: 'Reports & Analytics' },
   settings: { feature: 'settings', permission: 'settings.view', label: 'Settings' },
+  employees: { feature: 'rbac', permission: 'users.view', label: 'Employees' },
+  roles: { feature: 'rbac', permission: 'roles.view', label: 'Roles & Permissions' },
 }
 
 const EMPTY_PERMISSIONS: string[] = []
@@ -68,7 +72,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
   const beforeSignOut = useRef<(() => void) | null>(null)
 
   const permissions = identity?.permissions ?? EMPTY_PERMISSIONS
-  const profile = accessProfileFor(identity?.roles ?? [])
+  const profile = accessProfileFor(identity?.roles ?? [], permissions)
   const idleLockMinutes =
     typeof settings['security.idleLockMinutes'] === 'number'
       ? settings['security.idleLockMinutes']
@@ -279,6 +283,11 @@ export function AppShell({ auth }: { auth: AuthState }) {
     'settings',
     <SettingsPage token={token} identity={identity} onSaved={applySettings} onRequestSignIn={() => setSignInOpen(true)} />,
   )
+  const employeesPage = gated(
+    'employees',
+    <EmployeesPage token={token} permissions={permissions} />,
+  )
+  const rolesPage = gated('roles', <RolesPage token={token} permissions={permissions} />)
   const deliveryOrdersPage =
     effectiveIsEnabled('delivery_platforms') && permissions.includes('delivery_platforms.view')
       ? <DeliveryOrdersPage />
@@ -352,6 +361,8 @@ export function AppShell({ auth }: { auth: AuthState }) {
                 <Route path="/reports" element={reportsPage} />
                 <Route path="/delivery-orders" element={deliveryOrdersPage} />
                 <Route path="/settings" element={settingsPage} />
+                <Route path="/employees" element={employeesPage} />
+                <Route path="/roles" element={rolesPage} />
                 <Route path="/tables" element={tablesPage} />
                 <Route path="/tables/reservations" element={tablesPage} />
                 <Route path="*" element={<Navigate to="/" replace />} />

@@ -25,6 +25,7 @@ export function QRScanDialog({
   const streamRef = useRef<MediaStream | null>(null)
   const frameRef = useRef<number | null>(null)
   const decodeFnRef = useRef<(() => void) | null>(null)
+  const lastDecodeRef = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [manualValue, setManualValue] = useState('')
   const [manualError, setManualError] = useState<string | null>(null)
@@ -100,15 +101,24 @@ export function QRScanDialog({
     const videoHeight = video.videoHeight
     if (videoWidth === 0 || videoHeight === 0) return
 
-    canvas.width = videoWidth
-    canvas.height = videoHeight
-    const ctx = canvas.getContext('2d')
+    // Decoding runs on the UI thread: at most 5 times a second, at most 640px wide.
+    if (performance.now() - lastDecodeRef.current < 200) {
+      frameRef.current = requestAnimationFrame(decodeFn)
+      return
+    }
+    lastDecodeRef.current = performance.now()
+
+    const width = Math.min(videoWidth, 640)
+    const height = Math.round((videoHeight * width) / videoWidth)
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
 
-    ctx.drawImage(video, 0, 0, videoWidth, videoHeight)
+    ctx.drawImage(video, 0, 0, width, height)
 
     try {
-      const imageData = ctx.getImageData(0, 0, videoWidth, videoHeight)
+      const imageData = ctx.getImageData(0, 0, width, height)
       const result = decodeQRCode(imageData)
       if (result.success && result.text) {
         stopCamera()

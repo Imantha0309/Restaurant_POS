@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { AppIcon, type AppIconName } from '../../../components/common/AppIcon'
 import type { AppView } from '../../shell/navigation'
-import { loadTables } from '../../tables/services/tablesApi'
-import type { TablesSnapshot } from '../../tables/types'
+import { getElectronApi, unwrap } from '../../../services/ipc'
 
 interface TableStatusPanelProps {
   onNavigate: (view: AppView, module?: string) => void
@@ -25,15 +24,17 @@ const STATUS_CARDS: Array<{
 ]
 
 export function TableStatusPanel({ onNavigate }: TableStatusPanelProps) {
-  const [snapshot, setSnapshot] = useState<TablesSnapshot | null>(null)
+  const [counts, setCounts] = useState<Record<StatusKey, number> | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
-    loadTables(null)
-      .then((data) => {
+    getElectronApi()
+      .tables.summary()
+      .then((result) => {
+        const data = unwrap(result)
         if (active) {
-          setSnapshot(data)
+          setCounts(data)
           setError(null)
         }
       })
@@ -47,14 +48,14 @@ export function TableStatusPanel({ onNavigate }: TableStatusPanelProps) {
     }
   }, [])
 
-  const summary = snapshot?.summary ?? { total: 0, available: 0, occupied: 0, reserved: 0, cleaning: 0 }
+  const summary = counts ?? { total: 0, available: 0, occupied: 0, reserved: 0, cleaning: 0 }
 
   return (
     <section className="dash-card dash-table-panel">
       <header className="dash-panel-header">
         <div>
           <h2>Table Status</h2>
-          <span>{error ?? (snapshot ? 'Live floor snapshot' : 'Loading floor data…')}</span>
+          <span>{error ?? (counts ? 'Live floor snapshot' : 'Loading floor data…')}</span>
         </div>
       </header>
 
@@ -65,7 +66,7 @@ export function TableStatusPanel({ onNavigate }: TableStatusPanelProps) {
             type="button"
             className={`dash-table-status is-${card.tone}`}
             onClick={() => onNavigate('tables', card.key === 'total' ? undefined : card.key)}
-            disabled={!snapshot}
+            disabled={!counts}
             title={`Open Tables & Floor Plan${card.key === 'total' ? '' : ` filtered by ${card.label.toLowerCase()}`}`}
           >
             <AppIcon name={card.icon} size={15} />

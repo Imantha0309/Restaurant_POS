@@ -67,9 +67,24 @@ function createWindow(): void {
   if (isDev) {
     mainWindow.loadURL(DEV_URL)
     // Dev only: mirror the renderer console to the terminal so errors are visible.
-    mainWindow.webContents.on('console-message', (details) => {
-      const { level, message } = details as unknown as { level?: string; message?: string }
-      console.log(`[renderer:${level ?? 'log'}] ${message ?? ''}`)
+    mainWindow.webContents.on('console-message', (...args: unknown[]) => {
+      let level: unknown
+      let message: unknown
+      if (args.length >= 3 && typeof args[1] === 'number') {
+        level = args[1]
+        message = args[2]
+      } else {
+        const details = (args[1] ?? args[0]) as { level?: unknown; message?: unknown } | undefined
+        level = details?.level
+        message = details?.message
+      }
+      const text = typeof message === 'string' ? message : ''
+      const tag = typeof level === 'number' ? String(level) : 'log'
+      try {
+        process.stdout.write(`[renderer:${tag}] ${text}\n`)
+      } catch {
+        // The terminal pipe can close; never crash the app for a log line.
+      }
     })
   } else {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'))

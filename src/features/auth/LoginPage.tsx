@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 
 import { PinPad } from '../../components/common/PinPad'
 import type { PinUser } from '../../types/electron-api'
 import { primaryRoleLabel } from './access'
+import { groupUsersByRole, type RoleGroup } from './roleGroups'
 import './login.css'
 
 interface LoginPageProps {
@@ -22,6 +23,7 @@ interface LoginPageProps {
 }
 
 type Step =
+  | 'roles'
   | 'users'
   | 'pin'
   | 'unlock'
@@ -65,7 +67,8 @@ export function LoginPage({
   onSignedIn,
 }: LoginPageProps) {
   const [users, setUsers] = useState<PinUser[] | null>(null)
-  const [step, setStep] = useState<Step>('users')
+  const [step, setStep] = useState<Step>('roles')
+  const [roleKey, setRoleKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -97,8 +100,13 @@ export function LoginPage({
     }
   }, [onListPinUsers])
 
-  const backToUsers = () => {
-    setStep('users')
+  const roleGroups = useMemo(() => groupUsersByRole(users ?? []), [users])
+  const activeGroup = roleGroups.find((group) => group.key === roleKey) ?? null
+  const roleUsers = activeGroup?.users ?? []
+
+  const backToRoles = () => {
+    setStep('roles')
+    setRoleKey(null)
     setSelectedUser(null)
     setManager(null)
     setPin('')
@@ -109,12 +117,35 @@ export function LoginPage({
     setError(null)
   }
 
+  const backFromPin = () => {
+    if (activeGroup && activeGroup.users.length > 1) {
+      setSelectedUser(null)
+      setPin('')
+      setError(null)
+      setStep('users')
+      return
+    }
+    backToRoles()
+  }
+
   const chooseUser = (user: PinUser) => {
     setSelectedUser(user)
     setPin('')
     setError(null)
     setNotice(null)
     setStep('pin')
+  }
+
+  const chooseRole = (group: RoleGroup) => {
+    setRoleKey(group.key)
+    setError(null)
+    setNotice(null)
+    if (group.users.length === 1) {
+      chooseUser(group.users[0])
+    } else {
+      setSelectedUser(null)
+      setStep('users')
+    }
   }
 
   const submitPin = async () => {
@@ -221,25 +252,29 @@ export function LoginPage({
     (user) => user.hasPin && user.roles.some((role) => MANAGER_ROLES.includes(role)),
   )
 
+  const heading = locked
+    ? 'Screen locked'
+    : step === 'roles'
+      ? 'Select your role'
+      : step === 'users'
+        ? `Select your account${activeGroup ? ` · ${activeGroup.label}` : ''}`
+        : 'Enter your PIN'
+
+  const subheading = locked
+    ? 'Pick your role, then enter your PIN to continue.'
+    : step === 'roles'
+      ? 'Pick your role, then enter your PIN.'
+      : step === 'users'
+        ? 'More than one account has this role. Pick your name.'
+        : 'Sign in to open the terminal.'
+
   return (
     <div className="login-screen">
       <div className="login-card">
         <header className="login-brand">
           <span className="login-eyebrow">LankaServe RMS</span>
-          <h1>
-            {locked
-              ? 'Screen locked'
-              : step === 'users'
-                ? "Who's using LankaServe?"
-                : 'Sign in'}
-          </h1>
-          <p>
-            {locked
-              ? 'Enter your PIN to continue.'
-              : step === 'users'
-                ? 'Pick your profile, then enter your PIN.'
-                : 'Sign in to open the terminal.'}
-          </p>
+          <h1>{heading}</h1>
+          <p>{subheading}</p>
         </header>
 
         {error ? (
@@ -253,23 +288,24 @@ export function LoginPage({
           </div>
         ) : null}
 
-        {step === 'users' ? (
+        {step === 'roles' ? (
           <>
-            <div className="login-users" role="list">
+            <div className="login-roles" role="list">
               {users === null ? <p className="login-hint">Loading accounts…</p> : null}
-              {(users ?? []).map((user) => (
+              {roleGroups.map((group) => (
                 <button
-                  key={user.id}
+                  key={group.key}
                   type="button"
                   role="listitem"
-                  className="login-user-card"
-                  onClick={() => chooseUser(user)}
+                  className="login-role-card"
+                  onClick={() => chooseRole(group)}
                 >
-                  <span className="login-avatar" aria-hidden="true">
-                    {initials(user.fullName)}
-                  </span>
-                  <strong>{user.fullName}</strong>
-                  <small>{primaryRoleLabel(user.roles)}</small>
+                  <strong>{group.label}</strong>
+                  <small>
+                    {group.users.length === 1
+                      ? group.users[0].fullName
+                      : `${group.users.length} accounts`}
+                  </small>
                 </button>
               ))}
             </div>
@@ -298,9 +334,36 @@ export function LoginPage({
           </>
         ) : null}
 
+        {step === 'users' ? (
+          <div className="login-panel">
+            <button type="button" className="login-back" onClick={backToRoles}>
+              ← Roles
+            </button>
+            <div className="login-accounts">
+              {roleUsers.map((user) => (
+                <button
+                  key={user.id}
+                  type="button"
+                  className="login-account"
+                  onClick={() => chooseUser(user)}
+                >
+                  <strong>{user.fullName}</strong>
+                  <small>
+                    {primaryRoleLabel(user.roles)}
+                    {user.hasPin ? '' : ' · no PIN set'}
+                  </small>
+                </button>
+              ))}
+            </div>
+            {roleUsers.length === 0 ? (
+              <p className="login-hint">No accounts in this role.</p>
+            ) : null}
+          </div>
+        ) : null}
+
         {step === 'pin' && selectedUser ? (
           <div className="login-panel">
-            <button type="button" className="login-back" onClick={backToUsers}>
+            <button type="button" className="login-back" onClick={backFromPin}>
               ← Back
             </button>
             <div className="login-selected">
@@ -400,7 +463,7 @@ export function LoginPage({
 
         {step === 'password' ? (
           <form className="login-panel login-form" onSubmit={(event) => void submitPassword(event)}>
-            <button type="button" className="login-back" onClick={backToUsers}>
+            <button type="button" className="login-back" onClick={backToRoles}>
               ← Back
             </button>
             <h2>Sign in with details</h2>

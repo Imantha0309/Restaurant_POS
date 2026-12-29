@@ -16,7 +16,6 @@ import {
   Tags,
   Truck,
   UserRound,
-  Users,
   UsersRound,
   UtensilsCrossed,
 } from 'lucide-react'
@@ -34,6 +33,8 @@ export type AppView =
   | 'kitchen'
   | 'reports'
   | 'settings'
+  | 'employees'
+  | 'roles'
   | 'coming-soon'
 
 export interface NavigationItem {
@@ -68,6 +69,8 @@ export const ROUTE_PATHS = {
   kitchen: '/kitchen',
   reports: '/reports',
   settings: '/settings',
+  employees: '/employees',
+  roles: '/roles',
   reservations: '/tables/reservations',
 } as const
 
@@ -260,13 +263,24 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       {
         key: 'employees',
         label: 'Employees',
-        path: '/employees',
+        path: ROUTE_PATHS.employees,
         icon: UserRound,
         featureKey: 'rbac',
         permission: 'users.view',
-        view: 'coming-soon',
+        view: 'employees',
         module: 'Employees',
-        implemented: false,
+        implemented: true,
+      },
+      {
+        key: 'roles',
+        label: 'Roles & Permissions',
+        path: ROUTE_PATHS.roles,
+        icon: ShieldCheck,
+        featureKey: 'rbac',
+        permission: 'roles.view',
+        view: 'roles',
+        module: 'Roles & Permissions',
+        implemented: true,
       },
       {
         key: 'sales',
@@ -327,17 +341,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         view: 'settings',
         implemented: true,
       },
-      {
-        key: 'users',
-        label: 'User Management',
-        path: '/users',
-        icon: Users,
-        featureKey: 'rbac',
-        permission: 'users.view',
-        view: 'coming-soon',
-        module: 'Users & Roles',
-        implemented: false,
-      },
+
       {
         key: 'approvals',
         label: 'Approvals',
@@ -441,6 +445,14 @@ export function resolveRoute(pathname: string, search = ''): ResolvedRoute {
     return { view: 'settings', module: null }
   }
 
+  if (pathname === ROUTE_PATHS.employees) {
+    return { view: 'employees', module: null }
+  }
+
+  if (pathname === ROUTE_PATHS.roles) {
+    return { view: 'roles', module: null }
+  }
+
   return { view: 'dashboard', module: null }
 }
 
@@ -473,6 +485,10 @@ export function pathForView(view: AppView, module?: string | null): string {
       return ROUTE_PATHS.settings
     case 'products':
       return ROUTE_PATHS.products
+    case 'employees':
+      return ROUTE_PATHS.employees
+    case 'roles':
+      return ROUTE_PATHS.roles
   }
 }
 

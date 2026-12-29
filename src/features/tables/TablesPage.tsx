@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 
 import { AppIcon } from '../../components/common/AppIcon'
 import type { AuthIdentity } from '../../types/electron-api'
@@ -32,7 +32,7 @@ import type {
   ZoneFormInput,
 } from './types'
 import { STATUS_LABELS } from './utils'
-import { PRODUCTS } from '../pos/data/sampleData'
+import { useProductCatalog } from '../pos/hooks/useProductCatalog'
 import './tables.css'
 import './waiter.css'
 
@@ -66,6 +66,12 @@ type ModalState =
   | null
 
 const EMPTY_PERMISSIONS: string[] = []
+
+/** Loads the menu only while the picker is open. */
+function MenuPicker({ token, ...props }: { token: string | null } & Omit<ComponentProps<typeof CatalogPickerDialog>, 'products'>) {
+  const { products } = useProductCatalog(token)
+  return <CatalogPickerDialog {...props} products={products.filter((product) => !product.isSoldOut)} />
+}
 
 function positionsFrom(tables: DiningTableRecord[]): Record<number, PositionDraft> {
   return Object.fromEntries(
@@ -828,8 +834,8 @@ export function TablesPage({
       ) : null}
 
       {modal?.kind === 'catalog' ? (
-        <CatalogPickerDialog
-          products={PRODUCTS}
+        <MenuPicker
+          token={token}
           busy={busy}
           onClose={() => setModal(null)}
           onPick={(item) =>

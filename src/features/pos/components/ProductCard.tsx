@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 import { formatLkr } from '../../../utils/currency'
 import type { Product } from '../types'
 import { FoodImage } from './FoodImage'
@@ -9,7 +11,7 @@ interface ProductCardProps {
 }
 
 /** One tap anywhere on the tile adds the item (no separate Add button). */
-export function ProductCard({ product, onAdd, isSoldOut = false }: ProductCardProps) {
+export const ProductCard = memo(function ProductCard({ product, onAdd, isSoldOut = false }: ProductCardProps) {
   return (
     <button
       type="button"
@@ -35,4 +37,4 @@ export function ProductCard({ product, onAdd, isSoldOut = false }: ProductCardPr
       </span>
     </button>
   )
-}
+})

@@ -23,6 +23,11 @@ interface StoredUser {
   id: number
   username: string
   fullName: string
+  email?: string | null
+  phone?: string
+  employeeId?: string | null
+  employmentStatus?: string
+  branchId?: number | null
   password: string
   pin?: string
   mustChangePin?: boolean
@@ -31,24 +36,81 @@ interface StoredUser {
   isActive: boolean
 }
 
+const MOCK_BRANCHES = [
+  { id: 1, uid: null, name: 'Main Branch', code: 'BR1', address: '', phone: '', isActive: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+  { id: 2, uid: null, name: 'Colombo Fort Branch', code: 'BR2', address: '', phone: '', isActive: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+  { id: 3, uid: null, name: 'Kandy Branch', code: 'BR3', address: '', phone: '', isActive: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+]
+
+const MOCK_PERMISSION_CATALOG = [
+  { key: 'dashboard', label: 'Dashboard', permissions: [
+    { key: 'dashboard.view', description: 'View the dashboard' },
+    { key: 'dashboard.export', description: 'Export dashboard data' },
+  ] },
+  { key: 'employees', label: 'Employee Management', permissions: [
+    { key: 'users.view', description: 'View employees' },
+    { key: 'users.manage', description: 'Create and update employees' },
+  ] },
+  { key: 'roles', label: 'Role Management', permissions: [
+    { key: 'roles.view', description: 'View roles and permissions' },
+    { key: 'roles.manage', description: 'Create and edit roles and permissions' },
+  ] },
+  { key: 'orders', label: 'Order Management', permissions: [
+    { key: 'orders.view', description: 'View orders' },
+    { key: 'orders.create', description: 'Create customer orders' },
+  ] },
+  { key: 'kitchen', label: 'Kitchen Management', permissions: [
+    { key: 'kitchen.view', description: 'View kitchen tickets' },
+    { key: 'kitchen.updateStatus', description: 'Change food preparation status' },
+  ] },
+  { key: 'billing', label: 'Billing Management', permissions: [
+    { key: 'pos.access', description: 'Use POS billing' },
+    { key: 'billing.print', description: 'Print bills and receipts' },
+  ] },
+  { key: 'payments', label: 'Payment Management', permissions: [
+    { key: 'payments.take', description: 'Take payments' },
+  ] },
+  { key: 'tables', label: 'Table Management', permissions: [
+    { key: 'tables.view', description: 'View tables' },
+    { key: 'tables.operate', description: 'Run table service' },
+  ] },
+]
+
+const MOCK_ROLES: Array<{ id: number; key: string; name: string; description: string | null; isSystem: boolean; isActive: boolean }> = [
+  { id: 1, key: 'owner', name: 'Owner', description: 'Full access', isSystem: true, isActive: true },
+  { id: 2, key: 'branch_manager', name: 'Branch Manager', description: 'Runs one branch', isSystem: true, isActive: true },
+  { id: 3, key: 'cashier', name: 'Cashier', description: 'Billing and payments', isSystem: true, isActive: true },
+  { id: 4, key: 'waiter', name: 'Waiter', description: 'Takes orders', isSystem: true, isActive: true },
+  { id: 5, key: 'kitchen_staff', name: 'Kitchen Staff', description: 'Prepares food', isSystem: true, isActive: true },
+]
 const OWNER_PERMISSIONS = [
-  'dashboard.view', 'pos.access', 'orders.view', 'tables.view', 'tables.manage',
+  'dashboard.view', 'dashboard.export', 'pos.access', 'orders.view', 'tables.view', 'tables.manage',
   'tables.operate', 'tables.assign_waiter', 'tables.modify_others', 'reservations.manage',
   'billing.reopen', 'billing.print', 'kitchen.view', 'menu.view', 'menu.manage',
   'inventory.view', 'inventory.manage', 'suppliers.view', 'customers.view', 'cash.view',
-  'reports.view', 'users.view', 'users.manage', 'roles.manage', 'settings.view',
+  'reports.view', 'reports.viewAll', 'reports.viewBranch', 'users.view', 'users.manage', 'users.create', 'users.update', 'users.delete',
+  'roles.view', 'roles.manage', 'roles.create', 'roles.update', 'roles.delete', 'roles.assign',
+  'permissions.view', 'permissions.manage', 'settings.view',
   'settings.manage', 'features.manage', 'devices.manage', 'operations.view',
   'backup.create', 'backup.restore', 'audit.view', 'staff.view', 'staff.manage',
-  'delivery_platforms.view', 'delivery_platforms.manage',
+  'delivery_platforms.view', 'delivery_platforms.manage', 'branches.view', 'branches.manage',
 ]
+
+const MOCK_ROLE_PERMISSIONS = new Map<number, string[]>([
+  [1, OWNER_PERMISSIONS],
+  [2, ['dashboard.view', 'orders.view', 'tables.view', 'kitchen.view', 'reports.view', 'reports.viewBranch', 'users.view', 'roles.view', 'branches.view']],
+  [3, ['pos.access', 'orders.view', 'payments.take', 'billing.print', 'dashboard.view']],
+  [4, ['orders.view', 'tables.view', 'tables.operate', 'orders.create', 'menu.view']],
+  [5, ['kitchen.view', 'kitchen.updateStatus', 'orders.view']],
+])
 
 /** Dev-demo accounts: the browser mock only runs in development (npm run dev). */
 const DEMO_USERS: StoredUser[] = [
-  { id: 1, username: 'owner', fullName: 'Demo Owner', password: 'DemoPass123!', pin: '1000', roles: ['owner'], permissions: OWNER_PERMISSIONS, isActive: true },
-  { id: 2, username: 'manager', fullName: 'Demo Branch Manager', password: 'DemoPass123!', pin: '2000', roles: ['branch_manager'], permissions: OWNER_PERMISSIONS.filter((key) => key !== 'roles.manage'), isActive: true },
-  { id: 3, username: 'cashier', fullName: 'Demo Cashier', password: 'DemoPass123!', pin: '3000', roles: ['cashier'], permissions: ['dashboard.view', 'pos.access', 'orders.view', 'customers.view', 'billing.print'], isActive: true },
-  { id: 4, username: 'waiter', fullName: 'Demo Waiter', password: 'DemoPass123!', pin: '4000', roles: ['waiter'], permissions: ['dashboard.view', 'orders.view', 'tables.view', 'tables.operate', 'customers.view', 'billing.print'], isActive: true },
-  { id: 5, username: 'kitchen', fullName: 'Demo Kitchen Staff', password: 'DemoPass123!', pin: '5000', roles: ['kitchen_staff'], permissions: ['kitchen.view', 'kitchen.updateStatus', 'menu.view', 'menu.markSoldOut'], isActive: true },
+  { id: 1, username: 'owner', fullName: 'Demo Owner', password: 'DemoPass123!', pin: '1000', roles: ['owner'], permissions: OWNER_PERMISSIONS, branchId: null, employmentStatus: 'active', isActive: true },
+  { id: 2, username: 'manager', fullName: 'Demo Branch Manager', password: 'DemoPass123!', pin: '2000', roles: ['branch_manager'], permissions: MOCK_ROLE_PERMISSIONS.get(2) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 3, username: 'cashier', fullName: 'Demo Cashier', password: 'DemoPass123!', pin: '3000', roles: ['cashier'], permissions: MOCK_ROLE_PERMISSIONS.get(3) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 4, username: 'waiter', fullName: 'Demo Waiter', password: 'DemoPass123!', pin: '4000', roles: ['waiter'], permissions: MOCK_ROLE_PERMISSIONS.get(4) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 5, username: 'kitchen', fullName: 'Demo Kitchen Staff', password: 'DemoPass123!', pin: '5000', roles: ['kitchen_staff'], permissions: MOCK_ROLE_PERMISSIONS.get(5) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
 ]
 
 type SessionStore = Record<string, AuthIdentity>
@@ -631,6 +693,12 @@ export const browserMock: ElectronApi = {
           id: u.id,
           username: u.username,
           fullName: u.fullName,
+          email: u.email ?? null,
+          phone: u.phone ?? '',
+          employeeId: u.employeeId ?? null,
+          employmentStatus: u.employmentStatus ?? 'active',
+          branchId: u.branchId ?? null,
+          branchName: MOCK_BRANCHES.find((b) => b.id === u.branchId)?.name ?? null,
           roles: u.roles,
           permissions: u.permissions ?? [],
           isActive: u.isActive,
@@ -641,17 +709,57 @@ export const browserMock: ElectronApi = {
     async createUser(_token, input) {
       const users = readUsers()
       const id = users.reduce((max, u) => Math.max(max, u.id), 0) + 1
+      const rolePerms = new Set<string>()
+      for (const roleKey of input.roleKeys) {
+        const role = MOCK_ROLES.find((item) => item.key === roleKey)
+        for (const key of MOCK_ROLE_PERMISSIONS.get(role?.id ?? 0) ?? []) rolePerms.add(key)
+      }
       const user: StoredUser = {
         id,
         username: input.username,
         fullName: input.fullName,
+        email: input.email ?? null,
+        phone: input.phone ?? '',
+        employeeId: input.employeeId ?? null,
+        employmentStatus: input.employmentStatus ?? 'active',
+        branchId: input.branchId ?? 1,
         password: input.password,
         roles: input.roleKeys,
-        permissions: [],
+        permissions: [...rolePerms],
         isActive: true,
       }
       writeUsers([...users, user])
-      return ok({ id: user.id, username: user.username, fullName: user.fullName, roles: user.roles, permissions: user.permissions ?? [], isActive: true })
+      return ok({ id: user.id, username: user.username, fullName: user.fullName, email: user.email ?? null, phone: user.phone ?? '', employeeId: user.employeeId ?? null, employmentStatus: user.employmentStatus ?? 'active', branchId: user.branchId ?? 1, branchName: MOCK_BRANCHES.find((b) => b.id === user.branchId)?.name ?? null, roles: user.roles, permissions: user.permissions ?? [], isActive: true })
+    },
+
+    async updateUser(_token, userId, input) {
+      const users = readUsers()
+      const existing = users.find((u) => u.id === userId)
+      if (!existing) return fail('User not found.')
+      const roleKeys = input.roleKeys ?? existing.roles
+      const rolePerms = new Set<string>()
+      for (const roleKey of roleKeys) {
+        const role = MOCK_ROLES.find((item) => item.key === roleKey)
+        for (const key of MOCK_ROLE_PERMISSIONS.get(role?.id ?? 0) ?? []) rolePerms.add(key)
+      }
+      const updated: StoredUser = {
+        ...existing,
+        fullName: input.fullName ?? existing.fullName,
+        email: input.email ?? existing.email,
+        phone: input.phone ?? existing.phone,
+        employeeId: input.employeeId ?? existing.employeeId,
+        employmentStatus: input.employmentStatus ?? existing.employmentStatus,
+        branchId: input.branchId ?? existing.branchId,
+        roles: roleKeys,
+        permissions: [...rolePerms],
+      }
+      writeUsers(users.map((u) => (u.id === userId ? updated : u)))
+      return ok({ id: updated.id, username: updated.username, fullName: updated.fullName, email: updated.email ?? null, phone: updated.phone ?? '', employeeId: updated.employeeId ?? null, employmentStatus: updated.employmentStatus ?? 'active', branchId: updated.branchId ?? null, branchName: MOCK_BRANCHES.find((b) => b.id === updated.branchId)?.name ?? null, roles: updated.roles, isActive: updated.isActive })
+    },
+
+    async resetPassword(_token, userId, _newPassword) {
+      if (!readUsers().some((u) => u.id === userId)) return fail('User not found.')
+      return ok({ reset: true, userId })
     },
 
     async setUserActive(_token, userId, isActive) {
@@ -856,21 +964,100 @@ export const browserMock: ElectronApi = {
 
   rbac: {
     async listRoles() {
-      return ok([{ id: 1, key: 'owner', name: 'Owner' }])
+      return ok(MOCK_ROLES.map((r) => ({ id: r.id, key: r.key, name: r.name })))
+    },
+    async listRolesDetailed() {
+      return ok(MOCK_ROLES.map((r) => ({ ...r, permissionKeys: MOCK_ROLE_PERMISSIONS.get(r.id) ?? [], userCount: readUsers().filter((u) => u.roles.includes(r.key)).length })))
+    },
+    async getRole(_token, roleId) {
+      const role = MOCK_ROLES.find((r) => r.id === roleId)
+      if (!role) return fail('Role was not found.')
+      return ok({ ...role, permissionKeys: MOCK_ROLE_PERMISSIONS.get(role.id) ?? [], userCount: readUsers().filter((u) => u.roles.includes(role.key)).length })
+    },
+    async createRole(_token, input) {
+      const id = MOCK_ROLES.reduce((max, r) => Math.max(max, r.id), 0) + 1
+      const key = input.key ?? `custom_${input.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${id}`
+      const role = { id, key, name: input.name, description: input.description ?? null, isSystem: false, isActive: input.isActive ?? true }
+      MOCK_ROLES.push(role)
+      MOCK_ROLE_PERMISSIONS.set(id, input.permissionKeys ?? [])
+      return ok({ ...role, permissionKeys: input.permissionKeys ?? [], userCount: 0 })
+    },
+    async updateRole(_token, roleId, patch) {
+      const role = MOCK_ROLES.find((r) => r.id === roleId)
+      if (!role) return fail('Role was not found.')
+      if (role.isSystem) return fail('Built-in roles cannot be changed.')
+      if (patch.name !== undefined) role.name = patch.name
+      if (patch.description !== undefined) role.description = patch.description ?? null
+      if (patch.isActive !== undefined) role.isActive = patch.isActive
+      if (patch.permissionKeys !== undefined) MOCK_ROLE_PERMISSIONS.set(roleId, patch.permissionKeys)
+      return ok({ ...role, permissionKeys: MOCK_ROLE_PERMISSIONS.get(roleId) ?? [], userCount: readUsers().filter((u) => u.roles.includes(role.key)).length })
+    },
+    async deleteRole(_token, roleId) {
+      const index = MOCK_ROLES.findIndex((r) => r.id === roleId)
+      if (index < 0) return fail('Role was not found.')
+      if (MOCK_ROLES[index]!.isSystem) return fail('Built-in roles cannot be deleted.')
+      MOCK_ROLES.splice(index, 1)
+      MOCK_ROLE_PERMISSIONS.delete(roleId)
+      return ok({ deleted: true, id: roleId })
+    },
+    async duplicateRole(_token, roleId, name) {
+      const source = MOCK_ROLES.find((r) => r.id === roleId)
+      if (!source) return fail('Role was not found.')
+      const id = MOCK_ROLES.reduce((max, r) => Math.max(max, r.id), 0) + 1
+      const role = { ...source, id, key: `custom_${source.key}_copy_${id}`, name: name ?? `${source.name} Copy`, isSystem: false }
+      MOCK_ROLES.push(role)
+      MOCK_ROLE_PERMISSIONS.set(id, [...(MOCK_ROLE_PERMISSIONS.get(source.id) ?? [])])
+      return ok({ ...role, permissionKeys: MOCK_ROLE_PERMISSIONS.get(id) ?? [], userCount: 0 })
+    },
+    async setRoleActive(_token, roleId, isActive) {
+      const role = MOCK_ROLES.find((r) => r.id === roleId)
+      if (!role) return fail('Role was not found.')
+      if (role.isSystem) return fail('Built-in roles cannot be deactivated.')
+      role.isActive = isActive
+      return ok({ ...role, permissionKeys: MOCK_ROLE_PERMISSIONS.get(roleId) ?? [], userCount: 0 })
+    },
+    async listUsersForRole(_token, roleId) {
+      const role = MOCK_ROLES.find((r) => r.id === roleId)
+      if (!role) return fail('Role was not found.')
+      return ok(readUsers().filter((u) => u.roles.includes(role.key)).map((u) => ({ id: u.id, username: u.username, fullName: u.fullName, isActive: u.isActive, branchId: u.branchId ?? null })))
+    },
+    async permissionCatalog() {
+      return ok(MOCK_PERMISSION_CATALOG)
     },
     async assignableRoles() {
-      return ok([
-        { id: 1, key: 'branch_manager', name: 'Branch Manager' },
-        { id: 2, key: 'cashier', name: 'Cashier' },
-        { id: 3, key: 'waiter', name: 'Waiter' },
-        { id: 4, key: 'kitchen_staff', name: 'Kitchen Staff' },
-      ])
+      return ok(MOCK_ROLES.filter((r) => r.key !== 'owner' && r.isActive).map((r) => ({ id: r.id, key: r.key, name: r.name })))
     },
     async listPermissions() {
-      return ok([])
+      return ok(MOCK_PERMISSION_CATALOG.flatMap((group) => group.permissions.map((p, index) => ({ id: index + 1, key: p.key, description: p.description }))))
     },
-    async assignRole() {
+    async assignRole(_token, userId, roleKey) {
+      const users = readUsers().map((u) => (u.id === userId && !u.roles.includes(roleKey) ? { ...u, roles: [...u.roles, roleKey] } : u))
+      writeUsers(users)
       return ok({ assigned: true })
+    },
+  },
+
+  branches: {
+    async list() {
+      return ok(MOCK_BRANCHES)
+    },
+    async create(_token, input) {
+      const id = MOCK_BRANCHES.reduce((max, b) => Math.max(max, b.id), 0) + 1
+      const branch = { id, uid: null, name: input.name, code: input.code.toUpperCase(), address: input.address ?? '', phone: input.phone ?? '', isActive: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      MOCK_BRANCHES.push(branch)
+      return ok(branch)
+    },
+    async update(_token, branchId, input) {
+      const branch = MOCK_BRANCHES.find((b) => b.id === branchId)
+      if (!branch) return fail('Branch was not found.')
+      Object.assign(branch, input, { code: (input.code ?? branch.code).toUpperCase(), updatedAt: new Date().toISOString() })
+      return ok(branch)
+    },
+    async setActive(_token, branchId, isActive) {
+      const branch = MOCK_BRANCHES.find((b) => b.id === branchId)
+      if (!branch) return fail('Branch was not found.')
+      branch.isActive = isActive
+      return ok(branch)
     },
   },
 
@@ -890,6 +1077,7 @@ export const browserMock: ElectronApi = {
         { key: 'inventory', name: 'Inventory', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'reports_analytics', name: 'Reports & Analytics', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'settings', name: 'Settings', classification: 'CORE' as const, enabled: true, dependencies: [] },
+        { key: 'rbac', name: 'Roles & Permissions', classification: 'CORE' as const, enabled: true, dependencies: [] },
       ])
     },
     async listPresets() {
@@ -941,6 +1129,7 @@ export const browserMock: ElectronApi = {
   tables: {
     async list() { return ok(readTablesSnapshot()) },
     async preview() { return ok(readTablesSnapshot()) },
+    async summary() { return ok(readTablesSnapshot().summary) },
     async create(_token: string, input: any) {
       const snap = readTablesSnapshot(); const id = nextId(snap.tables)
       const zone: any = snap.zones.find((z:any) => z.id === input.zoneId) ?? snap.zones[0]

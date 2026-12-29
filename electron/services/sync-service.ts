@@ -132,6 +132,8 @@ const TABLE_SPECS: TableSpec[] = [
 
 const SPEC_BY_TABLE = new Map(TABLE_SPECS.map((spec) => [spec.table, spec]))
 const BATCH_SIZE = 500
+// Photos travel inline, so a batch is also limited by size.
+const MAX_PUSH_BYTES = 4 * 1024 * 1024
 const PULL_PAGE_LIMIT = 200
 const MAX_PULL_PAGES = 500
 const SYNC_INTERVAL_MS = 15_000
@@ -655,6 +657,54 @@ function skippedDeleteTable(table: string): boolean {
   return table === 'products' || table === 'product_categories' || table === 'users'
 }
 
+function buildPushEntries(outbox: OutboxRow[]): { payloadEntries: Array<Record<string, unknown>>; maxSeq: number } {
+  const { entries, maxSeq } = coalesceOutbox(outbox)
+  const grouped = new Map<string, string[]>()
+  for (const entry of entries) {
+    if (entry.op !== 'upsert') continue
+    const list = grouped.get(entry.table) ?? []
+    list.push(entry.uid)
+    grouped.set(entry.table, list)
+  }
+
+  const rowsByTable = new Map<string, Map<string, Record<string, unknown>>>()
+  for (const [table, uids] of grouped) {
+    const spec = SPEC_BY_TABLE.get(table)
+    if (!spec) continue
+    rowsByTable.set(table, readRowsForUids(spec, uids))
+  }
+
+  const payloadEntries: Array<Record<string, unknown>> = []
+  for (const entry of entries) {
+    const spec = SPEC_BY_TABLE.get(entry.table)
+    if (!spec) continue
+    if (entry.op === 'delete') {
+      if (skippedDeleteTable(entry.table)) continue
+      payloadEntries.push({ seq: entry.seq, table: entry.table, uid: entry.uid, op: 'delete' })
+      continue
+    }
+    const raw = rowsByTable.get(entry.table)?.get(entry.uid)
+    if (!raw) {
+      // Row no longer exists locally; treat as delete to converge.
+      if (skippedDeleteTable(entry.table)) continue
+      payloadEntries.push({ seq: entry.seq, table: entry.table, uid: entry.uid, op: 'delete' })
+      continue
+    }
+    if (isSkippedHeadOfficeRow(entry.table, raw)) {
+      // Head-office menu and account rows are not uploaded by a branch.
+      continue
+    }
+    payloadEntries.push({
+      seq: entry.seq,
+      table: entry.table,
+      uid: entry.uid,
+      op: 'upsert',
+      row: buildRowPayload(spec, raw),
+    })
+  }
+  return { payloadEntries, maxSeq }
+}
+
 export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
   const connection = readConnection()
   const token = loadToken()
@@ -671,7 +721,7 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
   syncing = true
   setSyncState({ last_push_attempt_at: nowIso() })
   try {
-    const outbox = sqliteAdapter.query<OutboxRow>(
+    let outbox = sqliteAdapter.query<OutboxRow>(
       `SELECT seq, table_name, row_uid, op FROM sync_outbox ORDER BY seq ASC LIMIT ?`,
       [BATCH_SIZE],
     )
@@ -682,50 +732,13 @@ export async function pushPending(policyCursor?: number): Promise<SyncStatus> {
       return getSyncStatus()
     }
 
-    const { entries, maxSeq } = coalesceOutbox(outbox)
-    const grouped = new Map<string, string[]>()
-    for (const entry of entries) {
-      if (entry.op !== 'upsert') continue
-      const list = grouped.get(entry.table) ?? []
-      list.push(entry.uid)
-      grouped.set(entry.table, list)
+    let batch = buildPushEntries(outbox)
+    // Halve the outbox window, not the entries, so what is acknowledged stays a plain prefix.
+    while (outbox.length > 1 && JSON.stringify(batch.payloadEntries).length > MAX_PUSH_BYTES) {
+      outbox = outbox.slice(0, Math.ceil(outbox.length / 2))
+      batch = buildPushEntries(outbox)
     }
-
-    const rowsByTable = new Map<string, Map<string, Record<string, unknown>>>()
-    for (const [table, uids] of grouped) {
-      const spec = SPEC_BY_TABLE.get(table)
-      if (!spec) continue
-      rowsByTable.set(table, readRowsForUids(spec, uids))
-    }
-
-    const payloadEntries: Array<Record<string, unknown>> = []
-    for (const entry of entries) {
-      const spec = SPEC_BY_TABLE.get(entry.table)
-      if (!spec) continue
-      if (entry.op === 'delete') {
-        if (skippedDeleteTable(entry.table)) continue
-        payloadEntries.push({ seq: entry.seq, table: entry.table, uid: entry.uid, op: 'delete' })
-        continue
-      }
-      const raw = rowsByTable.get(entry.table)?.get(entry.uid)
-      if (!raw) {
-        // Row no longer exists locally; treat as delete to converge.
-        if (skippedDeleteTable(entry.table)) continue
-        payloadEntries.push({ seq: entry.seq, table: entry.table, uid: entry.uid, op: 'delete' })
-        continue
-      }
-      if (isSkippedHeadOfficeRow(entry.table, raw)) {
-        // Head-office menu and account rows are not uploaded by a branch.
-        continue
-      }
-      payloadEntries.push({
-        seq: entry.seq,
-        table: entry.table,
-        uid: entry.uid,
-        op: 'upsert',
-        row: buildRowPayload(spec, raw),
-      })
-    }
+    const { payloadEntries, maxSeq } = batch
 
     if (payloadEntries.length === 0) {
       sqliteAdapter.execute('DELETE FROM sync_outbox WHERE seq <= ?', [maxSeq])

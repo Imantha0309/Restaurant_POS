@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const root = path.join(__dirname, '..')
+const root = path.join(__dirname, '..', '..')
 const tempRoot = path.join(os.tmpdir(), 'restaurant_pos_step5_ipc', String(Date.now()))
 fs.mkdirSync(tempRoot, { recursive: true })
 app.setPath('userData', tempRoot)

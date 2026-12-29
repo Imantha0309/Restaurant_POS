@@ -809,7 +809,7 @@ export function CatalogPickerDialog({ products, busy, onPick, onClose }: Catalog
   }, [products, query])
 
   return (
-    <Modal title="Add item from menu" subtitle="Sample menu catalog" onClose={onClose} size="large">
+    <Modal title="Add item from menu" onClose={onClose} size="large">
       <div className="tables-catalog-picker">
         <label className="tables-field">
           <span>Search menu</span>
