@@ -231,6 +231,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     permissions: [
       { key: 'inventory.view', description: 'View inventory' },
       { key: 'inventory.manage', description: 'Create, edit, remove and adjust inventory' },
+      { key: 'inventory.override', description: 'Override stock shortages and manually restore deducted stock' },
     ],
   },
   {
@@ -284,6 +285,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: 'reports.export', description: 'Export reports' },
       { key: 'operations.view', description: 'View the live operations board' },
       { key: 'cash.view', description: 'View cash management' },
+    ],
+  },
+  {
+    key: 'cash',
+    label: 'Cash Management',
+    permissions: [
+      { key: 'cash.view', description: 'View cash management' },
+      { key: 'cash.manage', description: 'Open/close shifts and record cash movements' },
     ],
   },
   {
@@ -906,6 +915,66 @@ export function resolveWriteBranchId(actor: ActorContext): number | null {
     'SELECT id FROM branches ORDER BY id LIMIT 1',
   )
   return row?.id ?? null
+}
+
+/**
+ * Explicit operating-branch resolver for financial operations.
+ *
+ * Never silently defaults a global actor (owner / system_admin) to the first
+ * branch when more than one branch exists. Rules:
+ *   - A supplied branchId is validated against the actor's access and used.
+ *   - A branch actor with exactly one accessible branch resolves that branch.
+ *   - A branch actor with several accessible branches must pass branchId.
+ *   - A global actor must pass branchId unless the installation has exactly
+ *     one branch.
+ */
+export function resolveFinancialBranchId(
+  actor: ActorContext,
+  branchIdInput?: unknown,
+): number {
+  const accessible = getAccessibleBranchIds(actor)
+  const requested =
+    branchIdInput === undefined || branchIdInput === null || branchIdInput === ''
+      ? null
+      : Number(branchIdInput)
+  if (requested !== null) {
+    if (!Number.isInteger(requested) || requested <= 0) {
+      throw new AppError('VALIDATION_ERROR', 'A valid branch id is required.')
+    }
+    assertBranchAccess(actor, requested)
+    return requested
+  }
+
+  if (accessible !== null) {
+    if (accessible.length === 0) {
+      throw new AppError('FORBIDDEN', 'No operating branch is assigned to this user.')
+    }
+    if (accessible.length === 1) return accessible[0]!
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'Select an operating branch before continuing.',
+    )
+  }
+
+  const branches = sqliteAdapter.query<{ id: number }>('SELECT id FROM branches ORDER BY id')
+  if (branches.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'No branch exists. Create a branch first.')
+  }
+  if (branches.length === 1) return branches[0]!.id
+  throw new AppError(
+    'VALIDATION_ERROR',
+    'Select an operating branch before continuing.',
+  )
+}
+
+/** True when the actor holds one of the named roles. */
+export function hasAnyRole(context: PermissionContext, roleKeys: readonly string[]): boolean {
+  return roleKeys.some((role) => context.roles.includes(role))
+}
+
+/** Manager-level actor for financial review/override workflows. */
+export function isManagerActor(context: PermissionContext): boolean {
+  return isGlobalActor(context) || context.roles.includes('branch_manager')
 }
 
 /** SQL fragment and parameters for branch-filtered list queries. */
