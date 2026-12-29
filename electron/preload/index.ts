@@ -85,6 +85,13 @@ interface PosSaleRecord {
   terminalId: string | null
   cashierName: string | null
   createdAt: string
+  payments: Array<{
+    id: number
+    paymentMethod: string
+    amount: number
+    paymentReference: string | null
+    createdAt: string
+  }>
   lines: Array<{
     name: string
     unitPrice: number
@@ -101,9 +108,12 @@ interface RefundRecord {
   receiptNo: string | null
   amount: number
   paymentMethod: string
+  refundPaymentMethod: string | null
   reason: string
   createdBy: number | null
   createdByName: string | null
+  shiftId: number | null
+  supervisorPayout: boolean
   createdAt: string
 }
 
@@ -324,6 +334,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('inventory:update', token, id, input),
     remove: (token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>> =>
       ipcRenderer.invoke('inventory:remove', token, id),
+    adjust: (token: string, id: number, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('inventory:adjust', token, id, input),
+    movements: (token: string, itemId?: number): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('inventory:movements', token, itemId),
+    restore: (token: string, input: unknown): Promise<IpcResult<{ restored: number; itemId: number }>> =>
+      ipcRenderer.invoke('inventory:restore', token, input),
+    conversions: (token: string, itemId: number): Promise<IpcResult<unknown[]>> =>
+      ipcRenderer.invoke('inventory:conversions', token, itemId),
+    setConversion: (token: string, input: unknown): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('inventory:conversion:set', token, input),
+    removeConversion: (token: string, itemId: number, unit: string): Promise<IpcResult<{ deleted: boolean }>> =>
+      ipcRenderer.invoke('inventory:conversion:remove', token, itemId, unit),
   },
 
   staff: {
@@ -495,8 +517,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('tableOrders:updateLine', token, orderId, lineId, patch),
       removeLine: (token: string, orderId: number, lineId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:removeLine', token, orderId, lineId),
-      sendToKitchen: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
-        ipcRenderer.invoke('tableOrders:sendToKitchen', token, orderId),
+      sendToKitchen: (
+        token: string,
+        orderId: number,
+        stockOverride?: unknown,
+      ): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:sendToKitchen', token, orderId, stockOverride),
       sendFromPos: (token: string, input: unknown): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:sendFromPos', token, input),
       setLineStatus: (
@@ -517,6 +543,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('tableOrders:setNote', token, orderId, note),
       settle: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:settle', token, orderId),
+      recordPayment: (
+        token: string,
+        orderId: number,
+        payment: unknown,
+      ): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:recordPayment', token, orderId, payment),
       requestBill: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:requestBill', token, orderId),
       sendToKds: (token: string, orderId: number): Promise<IpcResult<{ ticketId: number; orderNumber: string }>> =>
@@ -559,7 +591,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   refunds: {
     create: (
       token: string,
-      input: { saleId?: number; orderId?: number; amount?: number; reason: string },
+      input: {
+        saleId?: number
+        orderId?: number
+        amount?: number
+        reason: string
+        refundPaymentMethod?: string
+        payoutShiftId?: number
+        idempotencyKey?: string
+      },
     ): Promise<IpcResult<RefundRecord>> => ipcRenderer.invoke('refunds:create', token, input),
     list: (
       token: string,
@@ -658,6 +698,58 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('delivery:getOrdersByPlatform', token, platform),
     updateStatus: (token: string, orderId: number, newStatus: string) =>
       ipcRenderer.invoke('delivery:updateStatus', token, { orderId, newStatus }),
+  },
+
+  reports: {
+    sales: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales', token, filter),
+    summary: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:summary', token, filter),
+    paymentMethods: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:payment-methods', token, filter),
+    cashiers: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:cashiers', token, filter),
+    topProducts: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:top-products', token, filter),
+    categories: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:categories', token, filter),
+    dailyTrend: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:daily-trend', token, filter),
+    branches: (token: string, filter: unknown) =>
+      ipcRenderer.invoke('reports:sales:branches', token, filter),
+  },
+
+  cash: {
+    openShift: (token: string, input: { openingCashCents: number; note?: string; branchId?: number }) =>
+      ipcRenderer.invoke('cash:openShift', token, input),
+    closeShift: (token: string, input: { actualCashCents: number; note?: string; branchId?: number }) =>
+      ipcRenderer.invoke('cash:closeShift', token, input),
+    closeShiftById: (
+      token: string,
+      input: { shiftId: number; actualCashCents: number; note?: string },
+    ) => ipcRenderer.invoke('cash:closeShiftById', token, input),
+    reviewShift: (
+      token: string,
+      input: { shiftId: number; reviewStatus: 'pending' | 'accepted' | 'resolved'; note?: string },
+    ) => ipcRenderer.invoke('cash:reviewShift', token, input),
+    getActiveShift: (token: string, branchId?: number) =>
+      ipcRenderer.invoke('cash:getActiveShift', token, branchId),
+    getShift: (token: string, shiftId: number) =>
+      ipcRenderer.invoke('cash:getShift', token, shiftId),
+    listShifts: (token: string, branchId?: number) =>
+      ipcRenderer.invoke('cash:listShifts', token, branchId),
+    recordCashMovement: (token: string, input: {
+      shiftId: number
+      movementType: string
+      amountCents: number
+      sourceType?: string | null
+      sourceId?: string | null
+      reason?: string
+    }) => ipcRenderer.invoke('cash:recordCashMovement', token, input),
+    getShiftCashSummary: (token: string, shiftId: number) =>
+      ipcRenderer.invoke('cash:getShiftCashSummary', token, shiftId),
+    expectedCashForShift: (token: string, shiftId: number) =>
+      ipcRenderer.invoke('cash:expectedCashForShift', token, shiftId),
   },
 })
 

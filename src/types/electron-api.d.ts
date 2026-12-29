@@ -294,6 +294,13 @@ export interface PosSaleRecord {
   terminalId: string | null
   cashierName: string | null
   createdAt: string
+  payments: Array<{
+    id: number
+    paymentMethod: string
+    amount: number
+    paymentReference: string | null
+    createdAt: string
+  }>
   lines: Array<{
     name: string
     unitPrice: number
@@ -310,9 +317,12 @@ export interface RefundRecord {
   receiptNo: string | null
   amount: number
   paymentMethod: string
+  refundPaymentMethod: string | null
   reason: string
   createdBy: number | null
   createdByName: string | null
+  shiftId: number | null
+  supervisorPayout: boolean
   createdAt: string
 }
 
@@ -337,6 +347,38 @@ export interface InventoryItemInput {
   stockTracked: boolean
   stockQty: number
   reorderLevel: number
+}
+
+export interface InventoryMovementRecord {
+  id: number
+  inventoryItemId: number
+  inventoryItemName: string
+  inventoryItemUnit: string
+  branchId: number | null
+  movementType:
+    | 'SALE_DEDUCTION'
+    | 'STOCK_RESTORATION'
+    | 'MANUAL_ADJUSTMENT'
+    | 'PURCHASE_RECEIVED'
+    | 'WASTE'
+    | 'SPOILAGE'
+  quantity: number
+  balanceAfter: number
+  sourceType: string | null
+  sourceId: string | null
+  sourceLineId: number | null
+  reversesMovementId: number | null
+  userId: number | null
+  reason: string
+  createdAt: string
+}
+
+export interface InventoryUnitConversionRecord {
+  id: number
+  inventoryItemId: number
+  unit: string
+  factorNum: number
+  factorDen: number
 }
 
 export interface PositionRecord {
@@ -576,7 +618,11 @@ export interface ElectronApi {
       addLine(token: string, orderId: number, line: unknown): Promise<IpcResult<TableOrderRecord>>
       updateLine(token: string, orderId: number, lineId: number, patch: unknown): Promise<IpcResult<TableOrderRecord>>
       removeLine(token: string, orderId: number, lineId: number): Promise<IpcResult<TableOrderRecord>>
-      sendToKitchen(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
+      sendToKitchen(
+      token: string,
+      orderId: number,
+      stockOverride?: unknown,
+    ): Promise<IpcResult<TableOrderRecord>>
       sendFromPos(token: string, input: unknown): Promise<IpcResult<TableOrderRecord>>
       setLineStatus(
         token: string,
@@ -592,6 +638,7 @@ export interface ElectronApi {
       ): Promise<IpcResult<TableOrderRecord>>
       setNote(token: string, orderId: number, note: string | null): Promise<IpcResult<TableOrderRecord>>
       settle(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
+      recordPayment(token: string, orderId: number, payment: unknown): Promise<IpcResult<TableOrderRecord>>
       requestBill(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
       sendToKds(token: string, orderId: number): Promise<IpcResult<{ ticketId: number; orderNumber: string }>>
     }
@@ -607,6 +654,12 @@ export interface ElectronApi {
     create(token: string, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     update(token: string, id: number, input: unknown): Promise<IpcResult<InventoryItemRecord>>
     remove(token: string, id: number): Promise<IpcResult<{ deleted: boolean; id: number }>>
+    adjust(token: string, id: number, input: unknown): Promise<IpcResult<InventoryItemRecord>>
+    movements(token: string, itemId?: number): Promise<IpcResult<InventoryMovementRecord[]>>
+    restore(token: string, input: unknown): Promise<IpcResult<{ restored: number; itemId: number }>>
+    conversions(token: string, itemId: number): Promise<IpcResult<InventoryUnitConversionRecord[]>>
+    setConversion(token: string, input: unknown): Promise<IpcResult<InventoryUnitConversionRecord>>
+    removeConversion(token: string, itemId: number, unit: string): Promise<IpcResult<{ deleted: boolean }>>
   }
   customers: {
     list(token: string): Promise<IpcResult<CustomerRecord[]>>
@@ -646,7 +699,15 @@ export interface ElectronApi {
   refunds: {
     create(
       token: string,
-      input: { saleId?: number; orderId?: number; amount?: number; reason: string },
+      input: {
+        saleId?: number
+        orderId?: number
+        amount?: number
+        reason: string
+        refundPaymentMethod?: string
+        payoutShiftId?: number
+        idempotencyKey?: string
+      },
     ): Promise<IpcResult<RefundRecord>>
     list(
       token: string,
@@ -686,6 +747,191 @@ export interface ElectronApi {
       heightMm: number
     }): Promise<IpcResult<{ printed: boolean; reason: string | null; paperWidth: '58' | '80'; heightMm: number }>>
   }
+  reports: {
+    sales(token: string, filter: unknown): Promise<IpcResult<SalesReport>>
+    summary(token: string, filter: unknown): Promise<IpcResult<SalesSummary>>
+    paymentMethods(token: string, filter: unknown): Promise<IpcResult<PaymentMethodBreakdown[]>>
+    cashiers(token: string, filter: unknown): Promise<IpcResult<CashierPerformance[]>>
+    topProducts(token: string, filter: unknown): Promise<IpcResult<TopSellingProduct[]>>
+    categories(token: string, filter: unknown): Promise<IpcResult<CategoryPerformance[]>>
+    dailyTrend(token: string, filter: unknown): Promise<IpcResult<DailySalesTrend[]>>
+    branches(token: string, filter: unknown): Promise<IpcResult<BranchPerformance[]>>
+  }
+  cash: {
+    openShift(
+      token: string,
+      input: { openingCashCents: number; note?: string; branchId?: number },
+    ): Promise<IpcResult<CashShiftRecord>>
+    closeShift(
+      token: string,
+      input: { actualCashCents: number; note?: string; branchId?: number },
+    ): Promise<IpcResult<CashShiftRecord>>
+    closeShiftById(
+      token: string,
+      input: { shiftId: number; actualCashCents: number; note?: string },
+    ): Promise<IpcResult<CashShiftRecord>>
+    reviewShift(
+      token: string,
+      input: { shiftId: number; reviewStatus: 'pending' | 'accepted' | 'resolved'; note?: string },
+    ): Promise<IpcResult<CashShiftRecord>>
+    getActiveShift(token: string, branchId?: number): Promise<IpcResult<CashShiftRecord | null>>
+    getShift(token: string, shiftId: number): Promise<IpcResult<CashShiftRecord | null>>
+    listShifts(token: string, branchId?: number): Promise<IpcResult<CashShiftRecord[]>>
+    recordCashMovement(token: string, input: {
+      shiftId: number
+      movementType: string
+      amountCents: number
+      sourceType?: string | null
+      sourceId?: string | null
+      reason?: string
+    }): Promise<IpcResult<CashMovementRecord>>
+    getShiftCashSummary(token: string, shiftId: number): Promise<IpcResult<ShiftCashSummary>>
+    expectedCashForShift(token: string, shiftId: number): Promise<IpcResult<number>>
+  }
+}
+
+export interface SalesReport {
+  summary: SalesSummary
+  paymentMethodBreakdown: PaymentMethodBreakdown[]
+  cashierPerformance: CashierPerformance[]
+  topSellingProducts: TopSellingProduct[]
+  categoryPerformance: CategoryPerformance[]
+  dailySalesTrend: DailySalesTrend[]
+  branchPerformance: BranchPerformance[]
+  transactions: SalesReportRow[]
+}
+
+export interface SalesReportRow {
+  source: 'pos' | 'table'
+  id: number
+  receiptNo: string
+  orderType: string
+  paymentMethod: string
+  paymentStatus: string
+  cashierUserId: number | null
+  cashierName: string | null
+  branchId: number | null
+  branchName: string | null
+  grossCents: number
+  discountsCents: number
+  taxCents: number
+  serviceChargeCents: number
+  refundedCents: number
+  netCents: number
+  createdAt: string
+}
+
+export interface SalesSummary {
+  grossSalesCents: number
+  discountsCents: number
+  netSalesCents: number
+  refundsCents: number
+  taxCents: number
+  serviceChargeCents: number
+  orderCount: number
+  averageOrderValueCents: number
+}
+
+export interface PaymentMethodBreakdown {
+  paymentMethod: string
+  orderCount: number
+  grossCents: number
+  netCents: number
+  refundedCents: number
+  payoutCents: number
+}
+
+export interface CashierPerformance {
+  cashierName: string
+  cashierUserId: number | null
+  orderCount: number
+  grossCents: number
+  netCents: number
+  refundedCents: number
+}
+
+export interface TopSellingProduct {
+  productId: string | null
+  productName: string
+  quantitySold: number
+  grossCents: number
+  netCents: number
+}
+
+export interface CategoryPerformance {
+  categoryId: number | null
+  categoryName: string
+  quantitySold: number
+  grossCents: number
+  netCents: number
+}
+
+export interface DailySalesTrend {
+  date: string
+  grossCents: number
+  netCents: number
+  orderCount: number
+}
+
+export interface BranchPerformance {
+  branchId: number
+  branchName: string
+  branchCode: string | null
+  orderCount: number
+  grossCents: number
+  netCents: number
+  refundedCents: number
+}
+
+export interface CashShiftRecord {
+  id: number
+  shiftNo: string
+  cashierUserId: number
+  cashierName: string
+  branchId: number
+  status: 'open' | 'closed'
+  openedAt: string
+  closedAt: string | null
+  openingCashCents: number
+  expectedCashCents: number
+  actualCashCents: number | null
+  discrepancyCents: number | null
+  closedBy: number | null
+  closeNote: string | null
+  reviewStatus: 'pending' | 'accepted' | 'resolved'
+  reviewedBy: number | null
+  reviewedAt: string | null
+  reviewNote: string | null
+}
+
+export interface CashMovementRecord {
+  id: number
+  shiftId: number
+  movementType: string
+  amountCents: number
+  balanceAfterCents: number
+  sourceType: string | null
+  sourceId: string | null
+  reason: string
+  createdBy: number
+  createdAt: string
+}
+
+export interface ShiftCashSummary {
+  shift: CashShiftRecord | null
+  openingCashCents: number
+  cashSalesCents: number
+  cashPosSalesCents: number
+  cashTableSalesCents: number
+  cashInCents: number
+  floatTopUpCents: number
+  cashOutCents: number
+  refundPayoutCents: number
+  adjustmentsCents: number
+  expectedCashCents: number
+  actualCashCents: number | null
+  discrepancyCents: number | null
+  movementCount: number
 }
 
 declare global {

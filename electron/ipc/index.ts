@@ -1,7 +1,7 @@
-import { app, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import path from 'node:path'
 
+import { getPlatform } from '../platform/runtime'
 import {
   changePin,
   createUser,
@@ -40,7 +40,32 @@ import {
 import { listAudit } from '../services/audit-service'
 import { toCents, toRupees } from '../services/money'
 import {
+  getBranchPerformance,
+  getCashierPerformance,
+  getCategoryPerformance,
+  getDailySalesTrend,
+  getPaymentMethodBreakdown,
+  getSalesReport,
+  getSalesSummary,
+  getTopSellingProducts,
+  type ReportDateFilter,
+} from '../services/report-service'
+import {
+  closeShift,
+  closeShiftById,
+  expectedCashForShift,
+  getActiveShift,
+  getShift,
+  getShiftCashSummary,
+  listShifts,
+  openShift,
+  recordCashMovement,
+  reviewShift,
+} from '../services/cash-service'
+import {
+  assertBranchAccess,
   assignRoleToUser,
+  branchFilterClause,
   createRole,
   deleteRole,
   duplicateRole,
@@ -53,6 +78,7 @@ import {
   listRolesDetailed,
   listUsersForRole,
   requireAnyPermission,
+  resolveWriteBranchId,
   setRoleActive,
   updateRole,
 } from '../services/rbac-service'
@@ -72,7 +98,19 @@ import {
 import { fetchMenuImage, searchMenuImages } from '../services/menu-image-service'
 import { listPolicies } from '../services/policy-service'
 import { connectSync, disconnectSync, enableSync, getSyncStatus, scheduleSyncSoon, syncNow, checkConnection, disableSync } from '../services/sync-service'
-import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
+import {
+  adjustInventoryStock,
+  createInventoryItem,
+  listInventoryItems,
+  listInventoryMovements,
+  listUnitConversions,
+  manualRestoreStock,
+  previewInventoryItems,
+  removeInventoryItem,
+  removeUnitConversion,
+  setUnitConversion,
+  updateInventoryItem,
+} from '../services/inventory-service'
 import {
   createAvailability,
   createPosition,
@@ -117,7 +155,7 @@ function backupDirectory(): string {
   const configured = getSettings()['system.backupLocation']
   if (typeof configured === 'string' && configured.trim().length > 0) {
     return configured
-  }; return path.join(app.getPath('userData'), 'backups')
+  }; return getPlatform().paths.backupsDir
 }
 
 export function registerIpcHandlers(): void {
@@ -229,6 +267,18 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('inventory:remove', (_event, token: unknown, id: unknown) => handleIpc(() => removeInventoryItem(id, requirePermission(token, 'inventory.manage'))))
 
+  ipcMain.handle('inventory:adjust', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => adjustInventoryStock(id, input, requirePermission(token, 'inventory.manage'))))
+
+  ipcMain.handle('inventory:movements', (_event, token: unknown, itemId?: unknown) => handleIpc(() => listInventoryMovements(requirePermission(token, 'inventory.view'), itemId)))
+
+  ipcMain.handle('inventory:restore', (_event, token: unknown, input: unknown) => handleIpc(() => manualRestoreStock(input, requirePermission(token, 'inventory.manage'))))
+
+  ipcMain.handle('inventory:conversions', (_event, token: unknown, itemId: unknown) => handleIpc(() => listUnitConversions(itemId, requirePermission(token, 'inventory.view'))))
+
+  ipcMain.handle('inventory:conversion:set', (_event, token: unknown, input: unknown) => handleIpc(() => setUnitConversion(input, requirePermission(token, 'inventory.manage'))))
+
+  ipcMain.handle('inventory:conversion:remove', (_event, token: unknown, itemId: unknown, unit: unknown) => handleIpc(() => removeUnitConversion(itemId, unit, requirePermission(token, 'inventory.manage'))))
+
   ipcMain.handle('staff:positions', (_event, token: unknown) => handleIpc(() => listPositions(requirePermission(token, 'staff.view'))))
 
   ipcMain.handle('staff:positions:preview', () => handleIpc(() => previewPositions()))
@@ -273,23 +323,23 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('refunds:list', (_event, token: unknown, filter: unknown) => handleIpc(() => { const value = typeof filter === 'object' && filter !== null ? filter as Record<string, unknown> : {}; return listRefunds(token, { saleId: value.saleId, orderId: value.orderId }) }))
 
-  ipcMain.handle('printer:printReceipt', (event, input: unknown) => handleIpcAsync(async () => { const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const paperWidth = payload.paperWidth === '58' ? '58' : '80'; const widthMm = paperWidth === '58' ? 58 : 80; const requested = typeof payload.heightMm === 'number' && Number.isFinite(payload.heightMm) ? payload.heightMm : 200; const heightMm = Math.round(Math.min(1000, Math.max(40, requested))); const outcome = await new Promise<{ printed: boolean; reason: string | null }>((resolve) => { event.sender.print({ silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize: { width: widthMm * 1000, height: heightMm * 1000 } }, (success: boolean, failureReason: string) => { resolve({ printed: success, reason: success ? null : failureReason || null }) }) }); return { ...outcome, paperWidth, heightMm } }))
+  ipcMain.handle('printer:printReceipt', (event, input: unknown) => handleIpcAsync(async () => getPlatform().printer.printReceipt(input, { origin: event.sender })))
 
   ipcMain.handle('delivery:selectPlatform', () => handleIpc(() => { return { platforms: [ { key: 'ubereats', name: 'Uber Eats' }, { key: 'pickme', name: 'PickMe Food' } ] } }))
 
-  ipcMain.handle('delivery:receiveOrder', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage'); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const platform = payload.platform ?? ''; const externalOrderId = payload.externalOrderId ?? ''; const orderData = payload.orderData ?? {}; if (!platform || !externalOrderId) { throw new Error('Platform and external order ID are required.') }; const existingEvent = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM delivery_webhook_events WHERE platform = ? AND external_order_id = ?', [platform, externalOrderId]); if (existingEvent) { const existingOrder = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM table_orders WHERE external_order_id = ? AND platform = ?', [externalOrderId, platform]); if (existingOrder) { return { ok: true, data: { orderId: existingOrder.id, orderNo: '' } } }; const event = sqliteAdapter.queryOne<{ verification_status: string; webhook_data: string }>('SELECT verification_status, webhook_data FROM delivery_webhook_events WHERE id = ?', [existingEvent.id]); return { ok: true, data: { alreadyProcessed: true, verificationStatus: event?.verification_status ?? 'pending', webhookData: event?.webhook_data ?? {} } } }; const result = sqliteAdapter.execute(`INSERT INTO delivery_webhook_events (platform, external_order_id, event_type, webhook_data, verification_status) VALUES (?, ?, ?, ?, 'pending')`, [platform, externalOrderId, orderData.eventType ?? 'order.created', JSON.stringify(orderData)]); const orderNo = `DEL-${String(Date.now()).padStart(8, '0')}`; const cashierName = actor.fullName || null; const inserted = sqliteAdapter.execute(`INSERT INTO table_orders (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, payment_method, cashier_name, note, platform, external_order_id, platform_order_total_cents, platform_payment_status, platform_payment_method, delivery_fee_cents, service_fee_cents, tax_fee_cents) VALUES (?, ?, ?, ?, 'delivery', 'new', 'unpaid', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [orderNo, null, null, null, cashierName, orderData.note ?? null, platform, externalOrderId, toCents(orderData.platform_order_total ?? 0), 'prepaid', 'credit_card', toCents(orderData.delivery_fee ?? 0), toCents(orderData.service_fee ?? 0), toCents(orderData.tax_fee ?? 0)]); const newOrderId = Number(inserted.lastInsertRowid); sqliteAdapter.execute(`UPDATE delivery_webhook_events SET processed = 1, processed_at = datetime('now') WHERE id = ?`, [result.lastInsertRowid]); return { ok: true, data: { orderId: newOrderId, orderNo, platform, externalOrderId } } }))
+  ipcMain.handle('delivery:receiveOrder', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage'); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const platform = payload.platform ?? ''; const externalOrderId = payload.externalOrderId ?? ''; const orderData = payload.orderData ?? {}; if (!platform || !externalOrderId) { throw new Error('Platform and external order ID are required.') }; const existingEvent = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM delivery_webhook_events WHERE platform = ? AND external_order_id = ?', [platform, externalOrderId]); if (existingEvent) { const existingOrder = sqliteAdapter.queryOne<{ id: number; branch_id: number | null }>('SELECT id, branch_id FROM table_orders WHERE external_order_id = ? AND platform = ?', [externalOrderId, platform]); if (existingOrder) { assertBranchAccess(actor, existingOrder.branch_id); return { ok: true, data: { orderId: existingOrder.id, orderNo: '' } } }; const event = sqliteAdapter.queryOne<{ verification_status: string; webhook_data: string }>('SELECT verification_status, webhook_data FROM delivery_webhook_events WHERE id = ?', [existingEvent.id]); return { ok: true, data: { alreadyProcessed: true, verificationStatus: event?.verification_status ?? 'pending', webhookData: event?.webhook_data ?? {} } } }; const result = sqliteAdapter.execute(`INSERT INTO delivery_webhook_events (platform, external_order_id, event_type, webhook_data, verification_status) VALUES (?, ?, ?, ?, 'pending')`, [platform, externalOrderId, orderData.eventType ?? 'order.created', JSON.stringify(orderData)]); const orderNo = `DEL-${String(Date.now()).padStart(8, '0')}`; const cashierName = actor.fullName || null; const inserted = sqliteAdapter.execute(`INSERT INTO table_orders (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, payment_method, cashier_name, note, platform, external_order_id, platform_order_total_cents, platform_payment_status, platform_payment_method, delivery_fee_cents, service_fee_cents, tax_fee_cents, branch_id) VALUES (?, ?, ?, ?, 'delivery', 'new', 'unpaid', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [orderNo, null, null, null, cashierName, orderData.note ?? null, platform, externalOrderId, toCents(orderData.platform_order_total ?? 0), 'prepaid', 'credit_card', toCents(orderData.delivery_fee ?? 0), toCents(orderData.service_fee ?? 0), toCents(orderData.tax_fee ?? 0), resolveWriteBranchId(actor)]); const newOrderId = Number(inserted.lastInsertRowid); sqliteAdapter.execute(`UPDATE delivery_webhook_events SET processed = 1, processed_at = datetime('now') WHERE id = ?`, [result.lastInsertRowid]); return { ok: true, data: { orderId: newOrderId, orderNo, platform, externalOrderId } } }))
 
-  ipcMain.handle('delivery:acceptOrder', (_event, token: unknown, orderId: unknown) => handleIpcAsync(async () => { requirePermission(token, 'delivery_platforms.manage'); const orderIdNum = typeof orderId === 'number' ? orderId : integer(orderId, 'Order id'); const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; status: string; platform_payment_status: string }>('SELECT id, platform, external_order_id, status, platform_payment_status, platform_order_total_cents FROM table_orders WHERE id = ?', [orderIdNum]); if (!order) { throw new Error('Order not found.') }; if (order.status !== 'new') { throw new Error('Only new incoming orders can be accepted.') }; sqliteAdapter.execute(`UPDATE table_orders SET status = 'preparing', updated_at = datetime('now') WHERE id = ?`, [orderIdNum]); const kdsTicketId = Date.now(); return { ok: true, data: { orderAccepted: true, kioskTicketSent: true, ticketId: kdsTicketId } } }))
+  ipcMain.handle('delivery:acceptOrder', (_event, token: unknown, orderId: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage'); const orderIdNum = typeof orderId === 'number' ? orderId : integer(orderId, 'Order id'); const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; status: string; platform_payment_status: string; branch_id: number | null }>('SELECT id, platform, external_order_id, status, platform_payment_status, platform_order_total_cents, branch_id FROM table_orders WHERE id = ?', [orderIdNum]); if (!order) { throw new Error('Order not found.') }; assertBranchAccess(actor, order.branch_id); if (order.status !== 'new') { throw new Error('Only new incoming orders can be accepted.') }; sqliteAdapter.execute(`UPDATE table_orders SET status = 'preparing', updated_at = datetime('now') WHERE id = ?`, [orderIdNum]); const kdsTicketId = Date.now(); return { ok: true, data: { orderAccepted: true, kioskTicketSent: true, ticketId: kdsTicketId } } }))
 
-  ipcMain.handle('delivery:rejectOrder', (_event, token: unknown, orderId: unknown, reason?: unknown) => handleIpcAsync(async () => { requirePermission(token, 'delivery_platforms.manage'); const orderIdNum = typeof orderId === 'number' ? orderId : integer(orderId, 'Order id'); const rejectReason = reason ? String(reason) : null; const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; status: string }>('SELECT id, platform, external_order_id, status FROM table_orders WHERE id = ?', [orderIdNum]); if (!order) { throw new Error('Order not found.') }; if (order.status === 'rejected') { return { ok: true, data: { alreadyRejected: true } } }; sqliteAdapter.execute(`UPDATE table_orders SET status = 'rejected', updated_at = datetime('now') WHERE id = ?`, [orderIdNum]); return { ok: true, data: { orderRejected: true, rejectReason } } }))
+  ipcMain.handle('delivery:rejectOrder', (_event, token: unknown, orderId: unknown, reason?: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage'); const orderIdNum = typeof orderId === 'number' ? orderId : integer(orderId, 'Order id'); const rejectReason = reason ? String(reason) : null; const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; status: string; branch_id: number | null }>('SELECT id, platform, external_order_id, status, branch_id FROM table_orders WHERE id = ?', [orderIdNum]); if (!order) { throw new Error('Order not found.') }; assertBranchAccess(actor, order.branch_id); if (order.status === 'rejected') { return { ok: true, data: { alreadyRejected: true } } }; sqliteAdapter.execute(`UPDATE table_orders SET status = 'rejected', updated_at = datetime('now') WHERE id = ?`, [orderIdNum]); return { ok: true, data: { orderRejected: true, rejectReason } } }))
 
-  ipcMain.handle('delivery:getIncomingOrders', (_event, token: unknown) => handleIpc(() => { requirePermission(token, 'delivery_platforms.view'); const orders = sqliteAdapter.query<{ id: number; order_no: string; platform: string; external_order_id: string; platform_order_total_cents: number; platform_payment_status: string; status: string; created_at: string; lines: string }>(`SELECT o.id, o.order_no, o.platform, o.external_order_id, o.platform_order_total_cents, o.platform_payment_status, o.status, o.created_at, json_group_array(json_object('name', ol.name, 'quantity', ol.quantity)) as lines FROM table_orders o LEFT JOIN order_lines ol ON o.id = ol.order_id WHERE o.platform IN ('ubereats', 'pickme') AND o.status IN ('new', 'preparing', 'ready', 'completed') GROUP BY o.id ORDER BY o.created_at DESC`).map((row) => ({ id: row.id, orderNo: row.order_no, platform: row.platform, externalOrderId: row.external_order_id, platformOrderTotal: toRupees(row.platform_order_total_cents), platformPaymentStatus: row.platform_payment_status, status: row.status, createdAt: row.created_at, lines: row.lines ? JSON.parse(row.lines) : [] })); return { ok: true, data: { incomingOrders: orders } } }))
+  ipcMain.handle('delivery:getIncomingOrders', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'delivery_platforms.view'); const scope = branchFilterClause('o.branch_id', actor); const orders = sqliteAdapter.query<{ id: number; order_no: string; platform: string; external_order_id: string; platform_order_total_cents: number; platform_payment_status: string; status: string; created_at: string; lines: string }>(`SELECT o.id, o.order_no, o.platform, o.external_order_id, o.platform_order_total_cents, o.platform_payment_status, o.status, o.created_at, json_group_array(json_object('name', ol.name, 'quantity', ol.quantity)) as lines FROM table_orders o LEFT JOIN order_lines ol ON o.id = ol.order_id WHERE o.platform IN ('ubereats', 'pickme') AND o.status IN ('new', 'preparing', 'ready', 'completed') ${scope.clause ? `AND ${scope.clause}` : ''} GROUP BY o.id ORDER BY o.created_at DESC`, scope.params).map((row) => ({ id: row.id, orderNo: row.order_no, platform: row.platform, externalOrderId: row.external_order_id, platformOrderTotal: toRupees(row.platform_order_total_cents), platformPaymentStatus: row.platform_payment_status, status: row.status, createdAt: row.created_at, lines: row.lines ? JSON.parse(row.lines) : [] })); return { ok: true, data: { incomingOrders: orders } } }))
 
-  ipcMain.handle('delivery:getOrdersByPlatform', (_event, token: unknown, platform: unknown) => handleIpc(() => { requirePermission(token, 'delivery_platforms.view'); const platformKey = String(platform); const orders = sqliteAdapter.query<{ id: number; order_no: string; platform: string; external_order_id: string; platform_order_total_cents: number; platform_payment_status: string; status: string; created_at: string; lines: string }>(`SELECT o.id, o.order_no, o.platform, o.external_order_id, o.platform_order_total_cents, o.platform_payment_status, o.status, o.created_at, json_group_array(json_object('name', ol.name, 'quantity', ol.quantity)) as lines FROM table_orders o LEFT JOIN order_lines ol ON o.id = ol.order_id WHERE o.platform = ? ORDER BY o.created_at DESC`, [platformKey]).map((row) => ({ id: row.id, orderNo: row.order_no, platform: row.platform, externalOrderId: row.external_order_id, platformOrderTotal: toRupees(row.platform_order_total_cents), platformPaymentStatus: row.platform_payment_status, status: row.status, createdAt: row.created_at, lines: row.lines ? JSON.parse(row.lines) : [] })); return { ok: true, data: { orders } } }))
+  ipcMain.handle('delivery:getOrdersByPlatform', (_event, token: unknown, platform: unknown) => handleIpc(() => { const actor = requirePermission(token, 'delivery_platforms.view'); const platformKey = String(platform); const scope = branchFilterClause('o.branch_id', actor); const orders = sqliteAdapter.query<{ id: number; order_no: string; platform: string; external_order_id: string; platform_order_total_cents: number; platform_payment_status: string; status: string; created_at: string; lines: string }>(`SELECT o.id, o.order_no, o.platform, o.external_order_id, o.platform_order_total_cents, o.platform_payment_status, o.status, o.created_at, json_group_array(json_object('name', ol.name, 'quantity', ol.quantity)) as lines FROM table_orders o LEFT JOIN order_lines ol ON o.id = ol.order_id WHERE o.platform = ? ${scope.clause ? `AND ${scope.clause}` : ''} ORDER BY o.created_at DESC`, [platformKey, ...scope.params]).map((row) => ({ id: row.id, orderNo: row.order_no, platform: row.platform, externalOrderId: row.external_order_id, platformOrderTotal: toRupees(row.platform_order_total_cents), platformPaymentStatus: row.platform_payment_status, status: row.status, createdAt: row.created_at, lines: row.lines ? JSON.parse(row.lines) : [] })); return { ok: true, data: { orders } } }))
 
-  ipcMain.handle('kds:sendOrder', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { try { requirePermission(token, 'kitchen.view') } catch { requirePermission(token, 'tables.operate') }; const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const orderId = payload.orderId ?? 0; const order = sqliteAdapter.queryOne<{ id: number; order_no: string; platform: string; external_order_id: string; status: string; platform_order_total_cents: number; platform_payment_status: string }>('SELECT id, order_no, platform, external_order_id, status, platform_order_total_cents, platform_payment_status FROM table_orders WHERE id = ?', [orderId]); if (!order) { throw new Error('Order not found.') }; const lines = sqliteAdapter.query<{ name: string; unit_price_cents: number; quantity: number; modifier: string | null }>('SELECT name, unit_price_cents, quantity, modifier FROM order_lines WHERE order_id = ?', [orderId]); const ticketId = Date.now(); return { ok: true, data: { ticketId, orderNumber: order.order_no, platform: order.platform, externalOrderId: order.external_order_id, status: order.status, items: lines.map((line) => ({ name: line.name, quantity: line.quantity, modifier: line.modifier, price: toRupees(line.unit_price_cents) })), total: toRupees(order.platform_order_total_cents), receivedAt: new Date().toISOString() } } }))
+  ipcMain.handle('kds:sendOrder', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { const actor = (() => { try { return requirePermission(token, 'kitchen.view') } catch { return requirePermission(token, 'tables.operate') } })(); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const orderId = payload.orderId ?? 0; const order = sqliteAdapter.queryOne<{ id: number; order_no: string; platform: string; external_order_id: string; status: string; platform_order_total_cents: number; platform_payment_status: string; branch_id: number | null }>('SELECT id, order_no, platform, external_order_id, status, platform_order_total_cents, platform_payment_status, branch_id FROM table_orders WHERE id = ?', [orderId]); if (!order) { throw new Error('Order not found.') }; assertBranchAccess(actor, order.branch_id); const lines = sqliteAdapter.query<{ name: string; unit_price_cents: number; quantity: number; modifier: string | null }>('SELECT name, unit_price_cents, quantity, modifier FROM order_lines WHERE order_id = ?', [orderId]); const ticketId = Date.now(); return { ok: true, data: { ticketId, orderNumber: order.order_no, platform: order.platform, externalOrderId: order.external_order_id, status: order.status, items: lines.map((line) => ({ name: line.name, quantity: line.quantity, modifier: line.modifier, price: toRupees(line.unit_price_cents) })), total: toRupees(order.platform_order_total_cents), receivedAt: new Date().toISOString() } } }))
 
-  ipcMain.handle('delivery:updateStatus', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { requirePermission(token, 'delivery_platforms.manage'); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const orderId = payload.orderId ?? 0; const newStatus = payload.newStatus ?? payload.status ?? ''; if (!orderId || !newStatus) { throw new Error('Order ID and status are required.') }; const validStatuses = ['new', 'preparing', 'ready', 'completed', 'cancelled', 'rejected']; if (!validStatuses.includes(newStatus)) { throw new Error(`Invalid status: ${newStatus}`) }; const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; platform_payment_status: string }>('SELECT id, platform, external_order_id, platform_payment_status FROM table_orders WHERE id = ?', [orderId]); if (!order) { throw new Error('Order not found.') }; if (newStatus === 'completed' && order.platform_payment_status === 'prepaid') { }; sqliteAdapter.execute(`UPDATE table_orders SET status = ?, updated_at = datetime('now') WHERE id = ?`, [newStatus, orderId]); return { ok: true, data: { success: true, orderId, newStatus } } }))
+  ipcMain.handle('delivery:updateStatus', (_event, token: unknown, input: unknown) => handleIpcAsync(async () => { const actor = requirePermission(token, 'delivery_platforms.manage'); const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, any>; const orderId = payload.orderId ?? 0; const newStatus = payload.newStatus ?? payload.status ?? ''; if (!orderId || !newStatus) { throw new Error('Order ID and status are required.') }; const validStatuses = ['new', 'preparing', 'ready', 'completed', 'cancelled', 'rejected']; if (!validStatuses.includes(newStatus)) { throw new Error(`Invalid status: ${newStatus}`) }; const order = sqliteAdapter.queryOne<{ id: number; platform: string; external_order_id: string; platform_payment_status: string; branch_id: number | null }>('SELECT id, platform, external_order_id, platform_payment_status, branch_id FROM table_orders WHERE id = ?', [orderId]); if (!order) { throw new Error('Order not found.') }; assertBranchAccess(actor, order.branch_id); if (newStatus === 'completed' && order.platform_payment_status === 'prepaid') { }; sqliteAdapter.execute(`UPDATE table_orders SET status = ?, updated_at = datetime('now') WHERE id = ?`, [newStatus, orderId]); return { ok: true, data: { success: true, orderId, newStatus } } }))
 
   ipcMain.handle('delivery:webhook:ubereats', (_event, token: unknown, payload: unknown) => handleIpcAsync(async () => {
     requirePermission(token, 'delivery_platforms.manage'); const webhookPayload = (typeof payload === 'object' && payload !== null ? payload : {}) as Record<string, any>; const signature = webhookPayload?.['x-ubermarket-signature'] ?? ''
@@ -366,6 +416,42 @@ ipcMain.handle('menu:fetchImage', (_event, token: unknown, url: unknown) => hand
   ipcMain.handle('customers:update', (_event, token: unknown, id: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const customerId = typeof id === 'number' ? id : Number(id); const inputObj = typeof input === 'object' && input !== null ? input : {}; return updateCustomer(customerId, inputObj, actor) }))
 
   ipcMain.handle('customers:remove', (_event, token: unknown, id: unknown) => handleIpc(() => { const actor = requirePermission(token, 'customers.manage'); const customerId = typeof id === 'number' ? id : Number(id); return removeCustomer(customerId, actor) }))
+
+  ipcMain.handle('reports:sales', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getSalesReport(actor, f) }))
+
+  ipcMain.handle('reports:sales:summary', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getSalesSummary(actor, f) }))
+
+  ipcMain.handle('reports:sales:payment-methods', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getPaymentMethodBreakdown(actor, f) }))
+
+  ipcMain.handle('reports:sales:cashiers', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getCashierPerformance(actor, f) }))
+
+  ipcMain.handle('reports:sales:top-products', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getTopSellingProducts(actor, f) }))
+
+  ipcMain.handle('reports:sales:categories', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getCategoryPerformance(actor, f) }))
+
+  ipcMain.handle('reports:sales:daily-trend', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getDailySalesTrend(actor, f) }))
+
+  ipcMain.handle('reports:sales:branches', (_event, token: unknown, filter: unknown) => handleIpc(() => { const actor = requirePermission(token, 'reports.view'); const f = (typeof filter === 'object' && filter !== null ? filter : {}) as ReportDateFilter; return getBranchPerformance(actor, f) }))
+
+  ipcMain.handle('cash:openShift', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'shifts.manage'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const openingCashCents = typeof value.openingCashCents === 'number' ? value.openingCashCents : Number(value.openingCashCents); const note = typeof value.note === 'string' ? value.note : undefined; return openShift(actor, openingCashCents, note, value.branchId) }))
+
+  ipcMain.handle('cash:closeShift', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'shifts.manage'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const actualCashCents = typeof value.actualCashCents === 'number' ? value.actualCashCents : Number(value.actualCashCents); const note = typeof value.note === 'string' ? value.note : undefined; return closeShift(actor, actualCashCents, note, value.branchId) }))
+
+  ipcMain.handle('cash:closeShiftById', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'shifts.manage'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const actualCashCents = typeof value.actualCashCents === 'number' ? value.actualCashCents : Number(value.actualCashCents); const note = typeof value.note === 'string' ? value.note : undefined; return closeShiftById(actor, value.shiftId, actualCashCents, note) }))
+
+  ipcMain.handle('cash:reviewShift', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'shifts.review'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; const note = typeof value.note === 'string' ? value.note : undefined; return reviewShift(actor, value.shiftId, value.reviewStatus, note) }))
+
+  ipcMain.handle('cash:getActiveShift', (_event, token: unknown, branchId?: unknown) => handleIpc(() => { const actor = validateSession(token); requireAnyPermission(actor, ['shifts.view', 'cash.view']); return getActiveShift(actor, branchId) }))
+
+  ipcMain.handle('cash:getShift', (_event, token: unknown, shiftId: unknown) => handleIpc(() => { const actor = validateSession(token); requireAnyPermission(actor, ['shifts.view', 'cash.view']); return getShift(actor, shiftId) }))
+
+  ipcMain.handle('cash:listShifts', (_event, token: unknown, branchId?: unknown) => handleIpc(() => { const actor = validateSession(token); requireAnyPermission(actor, ['shifts.view', 'cash.view']); return listShifts(actor, branchId) }))
+
+  ipcMain.handle('cash:recordCashMovement', (_event, token: unknown, input: unknown) => handleIpc(() => { const actor = requirePermission(token, 'cash.manage'); const value = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>; return recordCashMovement(actor, value.shiftId, value.movementType, value.amountCents, value.sourceType, value.sourceId, value.reason) }))
+
+  ipcMain.handle('cash:getShiftCashSummary', (_event, token: unknown, shiftId: unknown) => handleIpc(() => { const actor = validateSession(token); requireAnyPermission(actor, ['shifts.view', 'cash.view']); return getShiftCashSummary(actor, shiftId) }))
+
+  ipcMain.handle('cash:expectedCashForShift', (_event, token: unknown, shiftId: unknown) => handleIpc(() => { const actor = validateSession(token); requireAnyPermission(actor, ['shifts.view', 'cash.view']); getShift(actor, shiftId); return expectedCashForShift(shiftId) }))
 
   registerTablesIpcHandlers()
 }

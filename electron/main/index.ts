@@ -3,6 +3,8 @@ import path from 'node:path'
 
 import { closeDatabase, openDatabase, runMigrations, runSeeds } from '../database/index'
 import { registerIpcHandlers } from '../ipc/index'
+import { createElectronPlatformRuntime } from '../platform/electron-runtime'
+import { getPlatform, setPlatformRuntime } from '../platform/runtime'
 import { seedDemoAccounts } from '../services/demo-accounts-service'
 import { startSyncScheduler, stopSyncScheduler } from '../services/sync-service'
 
@@ -17,14 +19,19 @@ const isDev = !app.isPackaged
 const isDemoMode = !app.isPackaged && process.argv.includes('--demo')
 const APP_ICON = path.join(__dirname, '../..', isDev ? 'assets/icons/icon.png' : 'dist', 'assets/icons/icon.png')
 
+setPlatformRuntime(
+  createElectronPlatformRuntime({
+    isPackaged: app.isPackaged,
+    demoMode: isDemoMode,
+  }),
+)
+
 function initializeDatabase(): void {
-  const dbPath = path.join(
-    app.getPath('userData'),
-    isDemoMode ? 'restaurant_pos.demo.db' : 'restaurant_pos.db',
-  )
+  const platform = getPlatform()
+  const dbPath = platform.paths.databaseFile(isDemoMode)
   const db = openDatabase(dbPath)
   runMigrations(db)
-  runSeeds(db, { includeDemo: !app.isPackaged })
+  runSeeds(db, { includeDemo: !platform.config.isPackaged })
   if (isDemoMode) {
     try {
       // The demo database is separate from the real one, so its seeded demo

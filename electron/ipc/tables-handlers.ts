@@ -19,6 +19,7 @@ import {
   mergeTables,
   openTableOrder,
   printOrderBill,
+  recordOrderPayment,
   removeOrderLine,
   reopenOrder,
   requestOrderBill,
@@ -161,9 +162,12 @@ export function registerTablesIpcHandlers(): void {
     (_event, token: unknown, orderId: unknown, lineId: unknown) =>
       handleIpc(() => removeOrderLine(token, orderId, lineId)),
   )
-  ipcMain.handle('tableOrders:sendToKitchen', (_event, token: unknown, orderId: unknown) =>
-    handleIpc(() => sendOrderToKitchen(token, orderId)),
-  )
+  ipcMain.handle('tableOrders:sendToKitchen', (
+    _event,
+    token: unknown,
+    orderId: unknown,
+    stockOverride: unknown,
+  ) => handleIpc(() => sendOrderToKitchen(token, orderId, stockOverride)))
   ipcMain.handle('tableOrders:sendFromPos', (_event, token: unknown, input: unknown) =>
     handleIpc(() => sendPosOrderToKitchen(token, input)),
   )
@@ -184,6 +188,11 @@ export function registerTablesIpcHandlers(): void {
   )
   ipcMain.handle('tableOrders:settle', (_event, token: unknown, orderId: unknown) =>
     handleIpc(() => settleOrder(token, orderId)),
+  )
+  ipcMain.handle(
+    'tableOrders:recordPayment',
+    (_event, token: unknown, orderId: unknown, payment: unknown) =>
+      handleIpc(() => recordOrderPayment(token, orderId, payment)),
   )
   ipcMain.handle('tables:transfer', (
     _event,
