@@ -83,9 +83,12 @@ export function ReportsPage({ token, identity }: ReportsPageProps) {
 
   const summary = useMemo(() => {
     if (filteredOrders.length === 0) {
-      const revenue = DEMO_SALES.reduce((s, r) => s + r.revenue, 0)
-      const count = DEMO_SALES.reduce((s, r) => s + r.orders, 0)
-      return { revenue, count, avg: count ? revenue / count : 0, reservations: 0 }
+      if (source === 'demo') {
+        const revenue = DEMO_SALES.reduce((s, r) => s + r.revenue, 0)
+        const count = DEMO_SALES.reduce((s, r) => s + r.orders, 0)
+        return { revenue, count, avg: count ? revenue / count : 0, reservations: 0 }
+      }
+      return { revenue: 0, count: 0, avg: 0, reservations: 0 }
     }
     const revenue = filteredOrders.reduce((sum, order) => {
       const linesTotal = order.lines.reduce((lineSum, line) => lineSum + line.unitPrice * line.quantity, 0)
@@ -93,20 +96,22 @@ export function ReportsPage({ token, identity }: ReportsPageProps) {
     }, 0)
     const count = filteredOrders.length
     return { revenue, count, avg: count ? revenue / count : 0, reservations: 0 }
-  }, [filteredOrders])
+  }, [filteredOrders, source])
 
   const statusRows = useMemo(() => {
     const src = filteredOrders.length > 0 ? filteredOrders : []
     if (src.length === 0) {
-      return [
-        { status: 'Completed', count: 52 }, { status: 'Preparing', count: 8 },
-        { status: 'New', count: 5 }, { status: 'Cancelled', count: 3 },
-      ]
+      return source === 'demo'
+        ? [
+            { status: 'Completed', count: 52 }, { status: 'Preparing', count: 8 },
+            { status: 'New', count: 5 }, { status: 'Cancelled', count: 3 },
+          ]
+        : []
     }
     const map = new Map<string, number>()
     for (const o of src) map.set(o.status, (map.get(o.status) ?? 0) + 1)
     return Array.from(map.entries()).map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count)
-  }, [filteredOrders])
+  }, [filteredOrders, source])
 
   const maxStatus = Math.max(1, ...statusRows.map((r) => r.count))
 
@@ -180,9 +185,13 @@ export function ReportsPage({ token, identity }: ReportsPageProps) {
               <table className="reports-table">
                 <thead><tr><th>Channel</th><th>Orders</th><th>Revenue</th></tr></thead>
                 <tbody>
-                  {DEMO_SALES.map((row) => (
-                    <tr key={row.label}><td>{row.label}</td><td>{row.orders}</td><td>{formatLkr(row.revenue)}</td></tr>
-                  ))}
+                  {source === 'demo' ? (
+                    DEMO_SALES.map((row) => (
+                      <tr key={row.label}><td>{row.label}</td><td>{row.orders}</td><td>{formatLkr(row.revenue)}</td></tr>
+                    ))
+                  ) : (
+                    <tr><td colSpan={3} className="reports-muted">No sales recorded yet.</td></tr>
+                  )}
                 </tbody>
               </table>
             </section>
@@ -202,13 +211,20 @@ export function ReportsPage({ token, identity }: ReportsPageProps) {
             </section>
 
             <section className="reports-card reports-card-wide">
-              <div className="reports-card-head"><h2>Top items</h2><span className="reports-muted">Demo ranking</span></div>
+              <div className="reports-card-head">
+                <h2>Top items</h2>
+                <span className="reports-muted">{source === 'demo' ? 'Demo ranking' : 'Live data pending'}</span>
+              </div>
               <table className="reports-table">
                 <thead><tr><th>Item</th><th>Qty sold</th><th>Revenue</th></tr></thead>
                 <tbody>
-                  {DEMO_TOP_ITEMS.map((item) => (
-                    <tr key={item.name}><td>{item.name}</td><td>{item.qty}</td><td>{formatLkr(item.revenue)}</td></tr>
-                  ))}
+                  {source === 'demo' ? (
+                    DEMO_TOP_ITEMS.map((item) => (
+                      <tr key={item.name}><td>{item.name}</td><td>{item.qty}</td><td>{formatLkr(item.revenue)}</td></tr>
+                    ))
+                  ) : (
+                    <tr><td colSpan={3} className="reports-muted">No item ranking available yet.</td></tr>
+                  )}
                 </tbody>
               </table>
             </section>

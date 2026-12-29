@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { AppIcon } from '../../components/common/AppIcon'
 import { getElectronApi, unwrap, usingBrowserMock } from '../../services/ipc'
-import type { AuthIdentity, InventoryItemInput, InventoryItemRecord } from '../../types/electron-api'
+import type {
+  AuthIdentity,
+  InventoryItemInput,
+  InventoryItemRecord,
+  InventoryMovementRecord,
+  InventoryUnitConversionRecord,
+} from '../../types/electron-api'
 import './inventory.css'
 
 interface InventoryPageProps {
@@ -115,10 +121,20 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const [detailMovements, setDetailMovements] = useState<InventoryMovementRecord[]>([])
+  const [detailConversions, setDetailConversions] = useState<InventoryUnitConversionRecord[]>([])
+  const [convUnit, setConvUnit] = useState('')
+  const [convFactorNum, setConvFactorNum] = useState('1')
+  const [convFactorDen, setConvFactorDen] = useState('1')
+
   // Browser demo mode is fully interactive via localStorage; Electron's
   // signed-out preview shows live SQLite data but is read-only (no actor).
   const isDemoMode = usingBrowserMock()
   const canManage = isDemoMode || (token !== null && (identity?.permissions.includes('inventory.manage') ?? false))
+  const canInspect = isDemoMode || token !== null
+  const canOverride = isDemoMode || (token !== null && (identity?.permissions.includes('inventory.override') ?? false))
+  const canRestore = canManage && canOverride
 
   const load = useCallback(async () => {
     try {
@@ -249,25 +265,100 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
     setError(null)
     setNotice(null)
     const nextQty = Math.max(0, Math.round((item.stockQty + adjustDelta) * 1000) / 1000)
-    const input: InventoryItemInput = {
-      sku: item.sku,
-      name: item.name,
-      category: item.category,
-      unit: item.unit,
-      stockTracked: item.stockTracked,
-      stockQty: nextQty,
-      reorderLevel: item.reorderLevel,
-    }
     try {
-      const updated = unwrap(await getElectronApi().inventory.update(token ?? '', item.id, input))
+      const api = getElectronApi().inventory
+      const updated = unwrap(
+        await api.adjust(token ?? '', item.id, {
+          movementType: 'MANUAL_ADJUSTMENT',
+          reason: 'Manual adjustment from stock editor',
+          quantity: nextQty,
+        }),
+      )
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)))
-      setNotice(`"${updated.name}" quantity updated to ${updated.stockQty} ${updated.unit}.`)
+      setNotice(`"${updated.name}" adjusted to ${updated.stockQty} ${updated.unit}.`)
       setAdjustingId(null)
       setAdjustDelta(0)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to adjust stock.')
     }
   }
+
+  const loadDetail = useCallback(
+    async (itemId: number) => {
+      if (!canInspect) return
+      try {
+        const api = getElectronApi().inventory
+        const movements = unwrap(await api.movements(token ?? '', itemId))
+        const conversions = unwrap(await api.conversions(token ?? '', itemId))
+        setDetailMovements(movements)
+        setDetailConversions(conversions)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Unable to load item movements.')
+      }
+    },
+    [token, canInspect],
+  )
+
+  const openDetail = async (item: InventoryItemRecord) => {
+    if (!canInspect) return
+    setDetailId(item.id)
+    setDetailMovements([])
+    setDetailConversions([])
+    await loadDetail(item.id)
+  }
+
+  const closeDetail = () => {
+    setDetailId(null)
+  }
+
+  const restoreMovement = async (movement: InventoryMovementRecord) => {
+    if (!canRestore || detailId === null || !token) return
+    const reason = window.prompt('Reason for the manual restoration:')
+    if (reason === null || reason.trim() === '') return
+    setError(null)
+    setNotice(null)
+    try {
+      const api = getElectronApi().inventory
+      unwrap(await api.restore(token, { movementId: movement.id, reason: reason.trim() }))
+      await loadDetail(detailId)
+      await load()
+      setNotice(`Stock restored for movement #${movement.id}.`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to restore stock.')
+    }
+  }
+
+  const addConversion = async () => {
+    if (!canManage || detailId === null || !token) return
+    const unit = convUnit.trim()
+    const factorNum = Number(convFactorNum)
+    const factorDen = Number(convFactorDen)
+    if (!unit || !Number.isInteger(factorNum) || factorNum <= 0 || !Number.isInteger(factorDen) || factorDen <= 0) {
+      setError('Conversion needs a unit and positive whole-number factors.')
+      return
+    }
+    try {
+      const api = getElectronApi().inventory
+      unwrap(await api.setConversion(token, { inventoryItemId: detailId, unit, factorNum, factorDen }))
+      setConvUnit('')
+      await loadDetail(detailId)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to set conversion.')
+    }
+  }
+
+  const removeConversionFor = async (conversion: InventoryUnitConversionRecord) => {
+    if (!canManage || detailId === null || !token) return
+    try {
+      const api = getElectronApi().inventory
+      unwrap(await api.removeConversion(token, detailId, conversion.unit))
+      await loadDetail(detailId)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to remove conversion.')
+    }
+  }
+
+  const detailItem = detailId === null ? null : (items.find((i) => i.id === detailId) ?? null)
 
   return (
     <div className="inventory-page">
@@ -388,6 +479,15 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
                           Adjust
                         </button>
                       ) : null}
+                      <button
+                        type="button"
+                        className="inventory-action"
+                        onClick={() => void openDetail(item)}
+                        disabled={!canInspect}
+                        title={canInspect ? 'Item details and movement history' : 'Sign in to view item details'}
+                      >
+                        Details
+                      </button>
                       <button type="button" className="inventory-action" onClick={() => openEdit(item)} disabled={!canManage}>Edit</button>
                       <button type="button" className="inventory-action danger" onClick={() => void removeItem(item)} disabled={!canManage}>Remove</button>
                     </div>
@@ -398,6 +498,96 @@ export function InventoryPage({ token, identity }: InventoryPageProps) {
           </tbody>
         </table>
       </div>
+
+      {detailItem ? (
+        <section className="inventory-detail" aria-label="Item details">
+          <header className="inventory-detail-head">
+            <div>
+              <h2>{detailItem.name} ({detailItem.sku})</h2>
+              <p>
+                {detailItem.unit} · current qty{' '}
+                {detailItem.stockTracked ? `${detailItem.stockQty} ${detailItem.unit}` : '—'}
+              </p>
+            </div>
+            <button type="button" className="inventory-action ghost" onClick={closeDetail}>Close</button>
+          </header>
+
+          <h3>Movement history</h3>
+          {detailMovements.length === 0 ? (
+            <p className="inventory-muted">No movements recorded.</p>
+          ) : (
+            <div className="inventory-table-wrap">
+              <table className="inventory-table">
+                <thead>
+                  <tr>
+                    <th>Type</th>
+                    <th>Quantity</th>
+                    <th>Balance</th>
+                    <th>Source</th>
+                    <th>Reason</th>
+                    <th>When</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailMovements.map((movement) => {
+                    const reversed = detailMovements.some((m) => m.reversesMovementId === movement.id)
+                    const restoreable = movement.movementType === 'SALE_DEDUCTION' && !reversed && canRestore
+                    return (
+                      <tr key={movement.id}>
+                        <td>{movement.movementType}</td>
+                        <td>{movement.quantity}</td>
+                        <td>{movement.balanceAfter}</td>
+                        <td>
+                          {movement.sourceType ?? '—'}
+                          {movement.sourceId ? ` (${movement.sourceId})` : ''}
+                        </td>
+                        <td>{movement.reason || '—'}</td>
+                        <td>{formatDate(movement.createdAt)}</td>
+                        <td>
+                          {restoreable ? (
+                            <button type="button" className="inventory-action" onClick={() => void restoreMovement(movement)}>Restore</button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <h3>Unit conversions</h3>
+          {canManage ? (
+            <div className="inventory-conv-form">
+              <input value={convUnit} onChange={(e) => setConvUnit(e.target.value)} placeholder="Unit (e.g. g)" aria-label="Conversion unit" />
+              <input value={convFactorNum} onChange={(e) => setConvFactorNum(e.target.value)} placeholder="factorNum" aria-label="Conversion factor numerator" />
+              <input value={convFactorDen} onChange={(e) => setConvFactorDen(e.target.value)} placeholder="factorDen" aria-label="Conversion factor denominator" />
+              <button type="button" className="inventory-action" onClick={() => void addConversion()} disabled={!token}>Add conversion</button>
+            </div>
+          ) : null}
+          {detailConversions.length === 0 ? (
+            <p className="inventory-muted">No conversions.</p>
+          ) : (
+            <div className="inventory-table-wrap">
+              <table className="inventory-table">
+                <thead>
+                  <tr><th>Unit</th><th>Factor</th><th /></tr>
+                </thead>
+                <tbody>
+                  {detailConversions.map((conversion) => (
+                    <tr key={conversion.id}>
+                      <td>{conversion.unit}</td>
+                      <td>{conversion.factorNum}/{conversion.factorDen}</td>
+                      <td>{canManage ? <button type="button" className="inventory-action ghost" onClick={() => void removeConversionFor(conversion)}>Remove</button> : null}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : null}
 
       {editorOpen ? (
         <div className="inventory-modal-backdrop" role="dialog" aria-modal="true" aria-label={editing ? 'Edit stock item' : 'Add stock item'}>

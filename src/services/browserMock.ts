@@ -7,7 +7,7 @@
  * the desktop backend.
  */
 
-import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, MenuCategory, MenuImageFetchResult, MenuImageSearchResult, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
+import type { AvailabilityRecord, AuthIdentity, ElectronApi, InventoryMovementRecord, InventoryUnitConversionRecord, IpcResult, MenuCategory, MenuImageFetchResult, MenuImageSearchResult, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
 import { CATEGORIES, PRODUCTS } from '../features/pos/data/sampleData'
 import type { TablesSnapshot } from '../features/tables/types'
 import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
@@ -213,6 +213,8 @@ function writeTablesSnapshot(snapshot: TablesSnapshot): void {
 }
 
 const INVENTORY_KEY = 'mock_inventory'
+const INVENTORY_MOVEMENTS_KEY = 'mock_inventory_movements'
+const INVENTORY_CONVERSIONS_KEY = 'mock_inventory_conversions'
 
 interface StoredInventoryItem {
   id: number
@@ -247,6 +249,14 @@ function readInventory(): StoredInventoryItem[] {
 
 function writeInventory(items: StoredInventoryItem[]): void {
   writeJson(INVENTORY_KEY, items)
+}
+
+function readMovements(): InventoryMovementRecord[] {
+  return readJson<InventoryMovementRecord[]>(INVENTORY_MOVEMENTS_KEY, [])
+}
+
+function readConversions(): InventoryUnitConversionRecord[] {
+  return readJson<InventoryUnitConversionRecord[]>(INVENTORY_CONVERSIONS_KEY, [])
 }
 
 function normalizeMockVariants(value: unknown): MenuProduct['variants'] {
@@ -1158,20 +1168,21 @@ export const browserMock: ElectronApi = {
       async cancel(_token: string, reservationId: number) { const snap=readTablesSnapshot(); const r:any=snap.reservations.find((x:any)=>x.id===reservationId); if(!r) return fail('Reservation not found.'); r.status='cancelled'; const t:any=snap.tables.find((x:any)=>x.id===r.tableId); if(t && t.activeReservationId===r.id){ t.activeReservationId=null; if(t.status==='reserved') t.status='available'; } touchSummary(snap); writeTablesSnapshot(snap); return ok(r) },
     },
     orders: {
-      async open(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const table:any=snap.tables.find((t:any)=>t.id===input.tableId); const order:any={id, orderNo:'DEMO-' + String(id).padStart(6,'0'), tableId:input.tableId??null, tableName:table?.number??null, customerId:input.customerId??null, customerName:null, reservationId:input.reservationId??null, orderType:'dine_in', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:input.note??null, isSplit:false, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:[]}; snap.orders.unshift(order); if(table){ table.status='occupied'; table.occupancyStartedAt=table.occupancyStartedAt||new Date().toISOString(); table.lastOrderAt=new Date().toISOString(); if(input.guests) table.guests=input.guests; } touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
-      async advance(_token: string, orderId: number, status: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status=status; if(status==='completed'){ o.completedAt=new Date().toISOString(); o.paymentStatus='paid'; const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
-      async reopen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='new'; o.completedAt=null; o.paymentStatus='unpaid'; touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
-      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:line.name, unitPrice:line.unitPrice, quantity:line.quantity, modifier:line.modifier??null, imageRef:null, sortOrder:o.lines.length, kitchenStatus:'new', station:line.station??'kitchen'}); writeTablesSnapshot(snap); return ok(o) },
+      async open(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const table:any=snap.tables.find((t:any)=>t.id===input.tableId); const order:any={id, orderNo:'DEMO-' + String(id).padStart(6,'0'), tableId:input.tableId??null, tableName:table?.number??null, customerId:input.customerId??null, customerName:null, reservationId:input.reservationId??null, orderType:'dine_in', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierUserId:1, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:input.note??null, isSplit:false, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:[], payments:[]}; snap.orders.unshift(order); if(table){ table.status='occupied'; table.occupancyStartedAt=table.occupancyStartedAt||new Date().toISOString(); table.lastOrderAt=new Date().toISOString(); if(input.guests) table.guests=input.guests; } touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
+      async advance(_token: string, orderId: number, status: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status=status; if(status==='completed'){ o.completedAt=new Date().toISOString(); const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
+      async reopen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='new'; o.completedAt=null; const total=(o.lines||[]).reduce((s:number,l:any)=>s+(Number(l.unitPrice)||0)*(Number(l.quantity)||0),0)+(Number(o.serviceCharge)||0)+(Number(o.taxAmount)||0)-(Number(o.discountAmount)||0); const paid=(o.payments||[]).reduce((s:number,p:any)=>s+(Number(p.amount)||0),0); o.paymentStatus=paid<=0?'unpaid':(total>0&&paid>=total?'paid':'partial'); touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
+      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:line.name, unitPrice:line.unitPrice, quantity:line.quantity, modifier:line.modifier??null, imageRef:null, sortOrder:o.lines.length, kitchenStatus:'new', station:line.station??'kitchen', productId:line.productId??null}); writeTablesSnapshot(snap); return ok(o) },
       async updateLine(_token: string, _orderId: number, lineId: number, patch: any) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const l=(o.lines||[]).find((x:any)=>x.id===lineId); if(l){ if(patch.quantity!=null) l.quantity=patch.quantity; if(patch.unitPrice!=null) l.unitPrice=patch.unitPrice; if(patch.name!=null) l.name=patch.name; writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
       async removeLine(_token: string, _orderId: number, lineId: number) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const idx=(o.lines||[]).findIndex((x:any)=>x.id===lineId); if(idx>=0){ if(o.lines.length<=1) return fail('An order must keep at least one item.'); o.lines.splice(idx,1); writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
       async sendToKitchen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const unsent=(o.lines||[]).filter((l:any)=>!l.kitchenStatus||l.kitchenStatus==='new'); if(unsent.length===0) return fail('There are no new items to send.'); for(const l of unsent){ l.kitchenStatus='sent'; l.sentAt=new Date().toISOString() } writeTablesSnapshot(snap); return ok(o) },
       async setLineStatus(_token: string, orderId: number, lineId: number, status: 'preparing'|'ready'|'served') { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); const l:any=o?.lines.find((x:any)=>x.id===lineId); if(!l) return fail('Line not found.'); l.kitchenStatus=status; if(status==='ready') l.readyAt=new Date().toISOString(); if(status==='served') l.servedAt=new Date().toISOString(); writeTablesSnapshot(snap); return ok(o) },
       async cancelLine(_token: string, orderId: number, lineId: number, reason: string) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); const l:any=o?.lines.find((x:any)=>x.id===lineId); if(!l) return fail('Line not found.'); l.kitchenStatus='cancelled'; l.cancelReason=reason; writeTablesSnapshot(snap); return ok(o) },
       async setNote(_token: string, orderId: number, note: string | null) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.note=note; writeTablesSnapshot(snap); return ok(o) },
-      async settle(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='completed'; o.paymentStatus='paid'; o.completedAt=new Date().toISOString(); const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
+      async settle(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); if(o.paymentStatus!=='paid') return fail('Record full payment for this order before settling it.'); o.status='completed'; o.completedAt=new Date().toISOString(); const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
+      async recordPayment(_token: string, orderId: number, payment: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); if(['cancelled','merged','refunded'].includes(o.status)) return fail('Payments cannot be recorded on this order.'); const total=(o.lines||[]).reduce((s:number,l:any)=>s+(Number(l.unitPrice)||0)*(Number(l.quantity)||0),0)+(Number(o.serviceCharge)||0)+(Number(o.taxAmount)||0)-(Number(o.discountAmount)||0); const already=(o.payments||[]).reduce((s:number,p:any)=>s+(Number(p.amount)||0),0); const remaining=total-already; if(total<=0) return fail('This order has no chargeable total.'); if(remaining<=0) return fail('This order is already paid in full.'); const entries:any[]=Array.isArray(payment?.payments)?payment.payments:[{paymentMethod:payment?.paymentMethod,amount:payment?.amount,paymentReference:payment?.paymentReference}]; let sum=0; const normalized=entries.map((e:any)=>{ const amount=e.amount===undefined||e.amount===''||e.amount===null?remaining:Math.round(Number(e.amount)*100); const method=String(e.paymentMethod??''); if(!['cash','card','lanka-qr'].includes(method)) throw new Error('Unsupported payment method.'); if(!Number.isFinite(amount)||amount<=0) throw new Error('Payment amount must be greater than zero.'); sum+=amount; return {paymentMethod:method,amountCents:amount,paymentReference:typeof e.paymentReference==='string'&&e.paymentReference.trim()?e.paymentReference.trim():null}; }); if(entries.length===1&&(payment?.amount===undefined||payment?.amount===null||payment?.amount==='')) normalized[0].amountCents=remaining; sum=normalized.reduce((s:number,e:any)=>s+e.amountCents,0); if(sum>remaining) return fail(`Payment cannot exceed the remaining balance of ${(remaining/100).toFixed(2)}.`); o.payments=o.payments||[]; for(const e of normalized){ o.payments.push({id:Date.now()+o.payments.length,paymentMethod:e.paymentMethod,amount:e.amountCents/100,paymentReference:e.paymentReference,shiftId:null,cashierUserId:1,cashierName:'Demo',createdAt:new Date().toISOString()}); } const paid=(o.payments||[]).reduce((s:number,p:any)=>s+Math.round((Number(p.amount)||0)*100),0); o.paymentStatus=paid>=total?'paid':'partial'; const methods=[...new Set((o.payments||[]).map((p:any)=>p.paymentMethod))]; o.paymentMethod=methods.length===1?methods[0]:'split'; touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
       async requestBill(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.billRequestedAt=o.billRequestedAt||new Date().toISOString(); writeTablesSnapshot(snap); return ok(o) },
       async sendToKds() { return ok({ sent: true, ticketId: 1, orderNumber: 'DEMO' }) },
-      async sendFromPos(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const payload=(typeof input==='object'&&input!==null?input:{}) as any; const lines=Array.isArray(payload.lines)?payload.lines:[]; if(lines.length===0) return fail('Add items before sending to the kitchen.'); const order:any={id, orderNo:'KIT-'+String(id).padStart(6,'0'), tableId:null, tableName:null, customerId:null, customerName:null, reservationId:null, orderType:payload.orderType??'takeaway', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:payload.note??null, isSplit:false, isKitchenTicket:true, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:lines.map((l:any, i:number)=>({ id:id*1000+i, orderId:id, name:String(l.name??'Item'), unitPrice:Number(l.unitPrice)||0, quantity:Number(l.quantity)||1, modifier:l.modifier??null, imageRef:null, sortOrder:i, kitchenStatus:'sent', sentAt:new Date().toISOString(), station:l.station??'kitchen' }))}; snap.orders.unshift(order); touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
+      async sendFromPos(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const payload=(typeof input==='object'&&input!==null?input:{}) as any; const lines=Array.isArray(payload.lines)?payload.lines:[]; if(lines.length===0) return fail('Add items before sending to the kitchen.'); const order:any={id, orderNo:'KIT-'+String(id).padStart(6,'0'), tableId:null, tableName:null, customerId:null, customerName:null, reservationId:null, orderType:payload.orderType??'takeaway', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierUserId:1, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:payload.note??null, isSplit:false, isKitchenTicket:true, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:lines.map((l:any, i:number)=>({ id:id*1000+i, orderId:id, name:String(l.name??'Item'), unitPrice:Number(l.unitPrice)||0, quantity:Number(l.quantity)||1, modifier:l.modifier??null, imageRef:null, sortOrder:i, kitchenStatus:'sent', sentAt:new Date().toISOString(), station:l.station??'kitchen', productId:l.productId??null})), payments:[]}; snap.orders.unshift(order); touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
     },
     async transfer(_token: string, sourceTableId: number, destinationTableId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.tableId===sourceTableId && !['completed','cancelled'].includes(x.status)); if(!o) return fail('No active order.'); const from:any=snap.tables.find((t:any)=>t.id===sourceTableId); const to:any=snap.tables.find((t:any)=>t.id===destinationTableId); if(!to) return fail('Table not found.'); o.tableId=destinationTableId; o.tableName=to.number; if(from){from.status='available'; from.guests=0; from.occupancyStartedAt=null;} to.status='occupied'; to.occupancyStartedAt=to.occupancyStartedAt||new Date().toISOString(); touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
     async merge(_token: string, primaryTableId: number, _tableIds: number[]) { const snap=readTablesSnapshot(); const order:any=snap.orders.find((o:any)=>o.tableId===primaryTableId && !['completed','cancelled'].includes(o.status)); if(!order) return fail('No active order to merge.'); return ok(order) },
@@ -1250,6 +1261,113 @@ export const browserMock: ElectronApi = {
       if (!items.some((i) => i.id === itemId)) return fail('Stock item not found.')
       writeInventory(items.filter((i) => i.id !== itemId))
       return ok({ deleted: true, id: itemId })
+    },
+    async adjust(_token: string, id: unknown, input: unknown) {
+      const itemId = Number(id)
+      const items = readInventory()
+      const idx = items.findIndex((i) => i.id === itemId)
+      if (idx < 0) return fail('Stock item not found.')
+      const v = (input ?? {}) as Record<string, unknown>
+      const reason = String(v.reason ?? '').trim()
+      if (!reason) return fail('Reason is required.')
+      const quantity = Number(v.quantity)
+      if (!Number.isFinite(quantity) || quantity < 0) return fail('Quantity must be a non-negative number.')
+      const movementType = String(v.movementType ?? 'MANUAL_ADJUSTMENT')
+      const before = items[idx]
+      const delta = Math.round((quantity - before.stockQty) * 1000) / 1000
+      if (delta === 0) return ok(before)
+      const updated = { ...before, stockQty: quantity, updatedAt: new Date().toISOString() }
+      const next = [...items]
+      next[idx] = updated
+      writeInventory(next)
+      const movements = readMovements()
+      movements.unshift({
+        id: Math.max(0, ...movements.map((m) => m.id)) + 1,
+        inventoryItemId: itemId,
+        inventoryItemName: before.name,
+        inventoryItemUnit: before.unit,
+        branchId: null,
+        movementType: movementType as InventoryMovementRecord['movementType'],
+        quantity: delta,
+        balanceAfter: quantity,
+        sourceType: 'manual_adjustment',
+        sourceId: `inventory_item:${itemId}`,
+        sourceLineId: null,
+        reversesMovementId: null,
+        userId: null,
+        reason,
+        createdAt: new Date().toISOString(),
+      })
+      writeJson(INVENTORY_MOVEMENTS_KEY, movements)
+      return ok(updated)
+    },
+    async movements(_token: string, itemId?: number) {
+      const rows = readMovements()
+      return ok(itemId === undefined ? rows : rows.filter((m) => m.inventoryItemId === itemId))
+    },
+    async restore(_token: string, input: unknown) {
+      const v = (input ?? {}) as Record<string, unknown>
+      const reason = String(v.reason ?? '').trim()
+      if (!reason) return fail('Reason is required.')
+      const movementId = Number(v.movementId)
+      const movements = readMovements()
+      const deduction = movements.find((m) => m.id === movementId && m.movementType === 'SALE_DEDUCTION')
+      if (!deduction) return fail('No original sale stock deduction was found to restore.')
+      if (movements.some((m) => m.reversesMovementId === deduction.id)) {
+        return fail('This deduction has already been restored.')
+      }
+      const items = readInventory()
+      const idx = items.findIndex((i) => i.id === deduction.inventoryItemId)
+      if (idx < 0) return fail('Stock item not found.')
+      const balance = Math.round((items[idx].stockQty - deduction.quantity) * 1000) / 1000
+      items[idx] = { ...items[idx], stockQty: balance, updatedAt: new Date().toISOString() }
+      writeInventory(items)
+      movements.unshift({
+        id: Math.max(0, ...movements.map((m) => m.id)) + 1,
+        inventoryItemId: deduction.inventoryItemId,
+        inventoryItemName: deduction.inventoryItemName,
+        inventoryItemUnit: deduction.inventoryItemUnit,
+        branchId: deduction.branchId,
+        movementType: 'STOCK_RESTORATION',
+        quantity: -deduction.quantity,
+        balanceAfter: balance,
+        sourceType: deduction.sourceType,
+        sourceId: deduction.sourceId,
+        sourceLineId: deduction.sourceLineId,
+        reversesMovementId: deduction.id,
+        userId: deduction.userId,
+        reason: `Manual restoration: ${reason}`,
+        createdAt: new Date().toISOString(),
+      })
+      writeJson(INVENTORY_MOVEMENTS_KEY, movements)
+      return ok({ restored: 1, itemId: deduction.inventoryItemId })
+    },
+    async conversions(_token: string, itemId: number) {
+      return ok(readConversions().filter((c) => c.inventoryItemId === itemId))
+    },
+    async setConversion(_token: string, input: unknown) {
+      const v = (input ?? {}) as Record<string, unknown>
+      const conversions = readConversions()
+      const record: InventoryUnitConversionRecord = {
+        id: Math.max(0, ...conversions.map((c) => c.id)) + 1,
+        inventoryItemId: Number(v.inventoryItemId),
+        unit: String(v.unit ?? '').trim(),
+        factorNum: Number(v.factorNum),
+        factorDen: Number(v.factorDen),
+      }
+      const filtered = conversions.filter(
+        (c) => !(c.inventoryItemId === record.inventoryItemId && c.unit.toLowerCase() === record.unit.toLowerCase()),
+      )
+      writeJson(INVENTORY_CONVERSIONS_KEY, [...filtered, record])
+      return ok(record)
+    },
+    async removeConversion(_token: string, itemId: number, unit: string) {
+      const conversions = readConversions()
+      const next = conversions.filter(
+        (c) => !(c.inventoryItemId === itemId && c.unit.toLowerCase() === unit.toLowerCase()),
+      )
+      writeJson(INVENTORY_CONVERSIONS_KEY, next)
+      return ok({ deleted: next.length !== conversions.length })
     },
   },
 
@@ -1569,12 +1687,30 @@ export const browserMock: ElectronApi = {
       const now = new Date()
       const receiptNo = `POS-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getTime()).slice(-6)}`
       const barcode = `BILL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getTime()).slice(-6)}${Math.floor(Math.random() * 9000) + 1000}`
+      const splitInput = Array.isArray(payload.payments)
+        ? (payload.payments as Array<Record<string, unknown>>).map((entry, index) => ({
+            id: Date.now() + index,
+            paymentMethod: String(entry.paymentMethod ?? 'cash'),
+            amount: Number(entry.amount) || 0,
+            paymentReference: typeof entry.paymentReference === 'string' ? entry.paymentReference : null,
+            createdAt: now.toISOString(),
+          }))
+        : [{
+            id: Date.now(),
+            paymentMethod: String(payload.paymentMethod ?? 'cash'),
+            amount: total,
+            paymentReference: typeof payload.paymentReference === 'string' ? payload.paymentReference : null,
+            createdAt: now.toISOString(),
+          }]
+      const distinctSplitMethods = [...new Set(splitInput.map((entry) => entry.paymentMethod))]
       return ok({
         id: Date.now(),
         receiptNo,
         barcode,
         orderType: String(payload.orderType ?? 'dine-in'),
-        paymentMethod: String(payload.paymentMethod ?? 'cash'),
+        paymentMethod: splitInput.length > 1 && distinctSplitMethods.length > 1
+          ? 'split'
+          : String(payload.paymentMethod ?? 'cash'),
         paymentStatus: 'paid',
         subtotal: typeof payload.subtotal === 'number' ? payload.subtotal : 0,
         serviceCharge: typeof payload.serviceCharge === 'number' ? payload.serviceCharge : 0,
@@ -1587,6 +1723,7 @@ export const browserMock: ElectronApi = {
         terminalId: typeof payload.terminalId === 'string' ? payload.terminalId : null,
         cashierName: 'Browser Demo',
         createdAt: now.toISOString(),
+        payments: splitInput,
         lines: lines.map((l) => ({
           name: String(l.name ?? ''),
           unitPrice: typeof l.unitPrice === 'number' ? l.unitPrice : 0,
@@ -1614,9 +1751,12 @@ export const browserMock: ElectronApi = {
         receiptNo: null,
         amount: Number(payload.amount) || 0,
         paymentMethod: 'cash',
+        refundPaymentMethod: typeof payload.refundPaymentMethod === 'string' ? payload.refundPaymentMethod : null,
         reason: String(payload.reason ?? ''),
         createdBy: null,
         createdByName: 'Demo',
+        shiftId: null,
+        supervisorPayout: false,
         createdAt: new Date().toISOString(),
       })
     },
@@ -1924,6 +2064,195 @@ export const browserMock: ElectronApi = {
     },
     onApplied() {
       return () => {}
+    },
+  },
+
+  reports: {
+    async sales(_token: string, _filter: unknown) {
+      return ok({
+        summary: {
+          grossSalesCents: 0,
+          discountsCents: 0,
+          netSalesCents: 0,
+          refundsCents: 0,
+          taxCents: 0,
+          serviceChargeCents: 0,
+          orderCount: 0,
+          averageOrderValueCents: 0,
+        },
+        paymentMethodBreakdown: [],
+        cashierPerformance: [],
+        topSellingProducts: [],
+        categoryPerformance: [],
+        dailySalesTrend: [],
+        branchPerformance: [],
+        transactions: [],
+      })
+    },
+    async summary() {
+      return ok({
+        grossSalesCents: 0,
+        discountsCents: 0,
+        netSalesCents: 0,
+        refundsCents: 0,
+        taxCents: 0,
+        serviceChargeCents: 0,
+        orderCount: 0,
+        averageOrderValueCents: 0,
+      })
+    },
+    async paymentMethods() {
+      return ok([])
+    },
+    async cashiers() {
+      return ok([])
+    },
+    async topProducts() {
+      return ok([])
+    },
+    async categories() {
+      return ok([])
+    },
+    async dailyTrend() {
+      return ok([])
+    },
+    async branches() {
+      return ok([])
+    },
+  },
+
+  cash: {
+    async openShift(_token: string, input: any) {
+      return ok({
+        id: Date.now(),
+        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
+        cashierUserId: 1,
+        cashierName: 'Demo Cashier',
+        branchId: 1,
+        status: 'open',
+        openedAt: new Date().toISOString(),
+        closedAt: null,
+        openingCashCents: Number(input?.openingCashCents) || 0,
+        expectedCashCents: Number(input?.openingCashCents) || 0,
+        actualCashCents: null,
+        discrepancyCents: null,
+        closedBy: null,
+        closeNote: null,
+        reviewStatus: 'pending',
+        reviewedBy: null,
+        reviewedAt: null,
+        reviewNote: null,
+      })
+    },
+    async closeShift(_token: string, input: any) {
+      return ok({
+        id: Date.now(),
+        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
+        cashierUserId: 1,
+        cashierName: 'Demo Cashier',
+        branchId: 1,
+        status: 'closed',
+        openedAt: new Date().toISOString(),
+        closedAt: new Date().toISOString(),
+        openingCashCents: 0,
+        expectedCashCents: Number(input?.actualCashCents) || 0,
+        actualCashCents: Number(input?.actualCashCents) || 0,
+        discrepancyCents: 0,
+        closedBy: 1,
+        closeNote: typeof input?.note === 'string' ? input.note : null,
+        reviewStatus: 'pending',
+        reviewedBy: null,
+        reviewedAt: null,
+        reviewNote: null,
+      })
+    },
+    async closeShiftById(_token: string, input: any) {
+      return ok({
+        id: typeof input?.shiftId === 'number' ? input.shiftId : Date.now(),
+        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
+        cashierUserId: 1,
+        cashierName: 'Demo Cashier',
+        branchId: 1,
+        status: 'closed',
+        openedAt: new Date().toISOString(),
+        closedAt: new Date().toISOString(),
+        openingCashCents: 0,
+        expectedCashCents: Number(input?.actualCashCents) || 0,
+        actualCashCents: Number(input?.actualCashCents) || 0,
+        discrepancyCents: 0,
+        closedBy: 1,
+        closeNote: typeof input?.note === 'string' ? input.note : null,
+        reviewStatus: 'pending',
+        reviewedBy: null,
+        reviewedAt: null,
+        reviewNote: null,
+      })
+    },
+    async reviewShift(_token: string, input: any) {
+      return ok({
+        id: typeof input?.shiftId === 'number' ? input.shiftId : Date.now(),
+        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
+        cashierUserId: 1,
+        cashierName: 'Demo Cashier',
+        branchId: 1,
+        status: 'closed',
+        openedAt: new Date().toISOString(),
+        closedAt: new Date().toISOString(),
+        openingCashCents: 0,
+        expectedCashCents: 0,
+        actualCashCents: 0,
+        discrepancyCents: 0,
+        closedBy: 1,
+        closeNote: null,
+        reviewStatus: typeof input?.reviewStatus === 'string' ? input.reviewStatus : 'pending',
+        reviewedBy: 1,
+        reviewedAt: new Date().toISOString(),
+        reviewNote: typeof input?.note === 'string' ? input.note : null,
+      })
+    },
+    async getActiveShift() {
+      return ok(null)
+    },
+    async getShift() {
+      return ok(null)
+    },
+    async listShifts() {
+      return ok([])
+    },
+    async recordCashMovement(_token: string, input: any) {
+      return ok({
+        id: Date.now(),
+        shiftId: typeof input?.shiftId === 'number' ? input.shiftId : 0,
+        movementType: String(input?.movementType ?? 'adjustment'),
+        amountCents: Number(input?.amountCents) || 0,
+        balanceAfterCents: Number(input?.amountCents) || 0,
+        sourceType: typeof input?.sourceType === 'string' ? input.sourceType : null,
+        sourceId: typeof input?.sourceId === 'string' ? input.sourceId : null,
+        reason: typeof input?.reason === 'string' ? input.reason : '',
+        createdBy: 1,
+        createdAt: new Date().toISOString(),
+      })
+    },
+    async getShiftCashSummary() {
+      return ok({
+        shift: null,
+        openingCashCents: 0,
+        cashSalesCents: 0,
+        cashPosSalesCents: 0,
+        cashTableSalesCents: 0,
+        cashInCents: 0,
+        floatTopUpCents: 0,
+        cashOutCents: 0,
+        refundPayoutCents: 0,
+        adjustmentsCents: 0,
+        expectedCashCents: 0,
+        actualCashCents: null,
+        discrepancyCents: null,
+        movementCount: 0,
+      })
+    },
+    async expectedCashForShift() {
+      return ok(0)
     },
   },
 }

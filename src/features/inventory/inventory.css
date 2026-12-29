@@ -68,3 +68,11 @@
 .inventory-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 900px) { .inventory-form-grid { grid-template-columns: 1fr; } .inventory-field-check { padding-top: 0; } }
+
+.inventory-detail { display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-sm); padding: 18px; }
+.inventory-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.inventory-detail-head h2 { margin: 0; font-size: 20px; }
+.inventory-detail-head p { margin: 4px 0 0; font-size: 13px; color: var(--text-muted); }
+.inventory-detail h3 { margin: 4px 0 0; font-size: 15px; }
+.inventory-conv-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inventory-conv-form input { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-alt, var(--bg)); color: var(--text); font-size: 13px; }
