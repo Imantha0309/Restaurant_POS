@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 
-import { unwrap } from '../../../services/ipc'
+import { getElectronApi, unwrap, usingBrowserMock } from '../../../services/ipc'
 import type { PosSaleRecord } from '../../../types/electron-api'
 import { findArchivedBill, readBillArchive } from '../bill-archive'
 import { ReceiptView, type PaperWidth } from './ReceiptView'
@@ -176,7 +176,7 @@ export function PrintReceiptDialog({
     // Give the freshly injected @page rule a frame to take effect.
     await nextPaint()
 
-    const bridge = window.electronAPI?.printer
+    const bridge = usingBrowserMock() ? null : getElectronApi().printer
     if (!bridge) {
       window.print()
       return

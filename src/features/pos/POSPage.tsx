@@ -28,6 +28,13 @@ import { RecallDialog } from './components/RecallDialog'
 import { FILTER_CHIPS } from './data/sampleData'
 import { filterProducts } from './filterProducts'
 import { archiveBill, findArchivedBill } from './bill-archive'
+import {
+  newSaleIdempotencyKey,
+  readPendingCheckout,
+  writePendingCheckout,
+  type PendingCheckout,
+  type PendingSalePayload,
+} from './pending-checkout'
 import { usePosOrder } from './hooks/usePosOrder'
 import { usePosUi } from './hooks/usePosUi'
 import { useProductCatalog } from './hooks/useProductCatalog'
@@ -101,6 +108,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
   )
   const searchRef = useRef<HTMLInputElement>(null)
   const recognitionRef = useRef<{ stop: () => void } | null>(null)
+  const checkoutSubmissionRef = useRef<{ key: string; signature: string } | null>(null)
   const setOrderType = ui.setOrderType
   const addQuickServe = order.addQuickServe
   const { selectedPlatform, selectPlatform } = useDeliveryPlatformSelection()
@@ -110,6 +118,9 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
   const [sentLineIds, setSentLineIds] = useState<Set<string>>(() => new Set())
   const [recallOpen, setRecallOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [pendingRecovery, setPendingRecovery] = useState<PendingCheckout | null>(() => readPendingCheckout())
+  const [recoveryBusy, setRecoveryBusy] = useState(false)
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
   const [completedSale, setCompletedSale] = useState<PosSaleRecord | null>(null)
   const [printSale, setPrintSale] = useState<PosSaleRecord | null>(null)
   const [printIsReprint, setPrintIsReprint] = useState(false)
@@ -202,7 +213,50 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
 
   const unsentLines = order.lines.filter((line) => !sentLineIds.has(line.id))
 
-  const sendToKitchen = async () => {
+  const checkoutSignature = useMemo(
+    () =>
+      JSON.stringify({
+        orderType: ui.orderType,
+        paymentMethod: ui.paymentMethod,
+        total: order.totals.payable,
+        lines: order.lines.map((line) => ({
+          productId: line.productId,
+          name: line.name,
+          unitPrice: line.unitPrice,
+          quantity: line.quantity,
+          modifiers: line.modifiers,
+          variantId: line.variantId ?? null,
+          optionChoiceIds: line.optionChoiceIds ?? [],
+        })),
+      }),
+    [ui.orderType, ui.paymentMethod, order.lines, order.totals.payable],
+  )
+
+  const beginCheckout = () => {
+    // An unconfirmed submission from a previous session must be resolved before
+    // starting another checkout, so a lost response cannot become a second sale.
+    const pending = readPendingCheckout()
+    if (
+      pending &&
+      (pending.signature !== checkoutSignature ||
+        pending.idempotencyKey !== checkoutSubmissionRef.current?.key)
+    ) {
+      setPendingRecovery(pending)
+      setRecoveryError(null)
+      return
+    }
+    // Keep the same key while the same cart is being retried; issue a fresh key
+    // once the cart, order type or payment method has changed.
+    if (checkoutSubmissionRef.current?.signature !== checkoutSignature) {
+      checkoutSubmissionRef.current = {
+        key: newSaleIdempotencyKey(),
+        signature: checkoutSignature,
+      }
+    }
+    setCheckoutOpen(true)
+  }
+
+  const sendToKitchen = async (stockOverride?: { allowShortage: boolean; reason: string }) => {
     if (!token) {
       setNotice('Sign in to send items to the kitchen.')
       return
@@ -215,7 +269,9 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
       const ticket = unwrap(
         await getElectronApi().tables.orders.sendFromPos(token, {
           orderType: ui.orderType,
+          stockOverride,
           lines: unsentLines.map((line) => ({
+            productId: line.productId,
             name: line.name,
             unitPrice: line.unitPrice,
             quantity: line.quantity,
@@ -231,7 +287,14 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
         `Sent ${unsentLines.length} item${unsentLines.length === 1 ? '' : 's'} to the kitchen (${ticket.orderNo}).`,
       )
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : 'Unable to send to the kitchen.')
+      const message = cause instanceof Error ? cause.message : 'Unable to send to the kitchen.'
+      setNotice(message)
+      if (message.startsWith('Insufficient stock:')) {
+        const reason = window.prompt(`${message}\n\nManager override reason (requires authorization):`)
+        if (reason && reason.trim()) {
+          await sendToKitchen({ allowShortage: true, reason: reason.trim() })
+        }
+      }
     }
   }
 
@@ -308,14 +371,29 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     setNotice('Order cleared.')
   }
 
+  const submitSalePayload = async (payload: PendingSalePayload) => {
+    const result = await getElectronApi().pos.createSale(token ?? '', payload)
+    const sale = unwrap(result)
+    checkoutSubmissionRef.current = null
+    writePendingCheckout(null)
+    setPendingRecovery(null)
+    setRecoveryError(null)
+    archiveBill(sale)
+    setCompletedSale(sale)
+    order.clearOrder()
+    setSentLineIds(new Set())
+    setCheckoutOpen(false)
+    setNotice(`Payment completed. Receipt ${sale.receiptNo}`)
+  }
+
   const handleCheckoutComplete = async (payload: CheckoutPayload) => {
-    const result = await getElectronApi().pos.createSale(token ?? '', {
+    const idempotencyKey = checkoutSubmissionRef.current?.key ?? newSaleIdempotencyKey()
+    const signature = checkoutSubmissionRef.current?.signature ?? checkoutSignature
+    checkoutSubmissionRef.current = { key: idempotencyKey, signature }
+    const salePayload: PendingSalePayload = {
+      idempotencyKey,
       orderType: ui.orderType,
       paymentMethod: ui.paymentMethod,
-      subtotal: order.totals.subtotal,
-      serviceCharge: order.totals.serviceCharge,
-      taxAmount: order.totals.governmentTax,
-      discountAmount: order.totals.loyaltyReward,
       total: order.totals.payable,
       tenderedAmount: payload.tenderedAmount,
       paymentReference: payload.paymentReference,
@@ -329,14 +407,37 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
         variantId: line.variantId,
         optionChoiceIds: line.optionChoiceIds ?? [],
       })),
+    }
+    // Persist before the IPC call so a crash or lost response can be replayed
+    // with the same key after restart.
+    writePendingCheckout({
+      idempotencyKey,
+      signature,
+      createdAt: new Date().toISOString(),
+      payload: salePayload,
     })
-    const sale = unwrap(result)
-    archiveBill(sale)
-    setCompletedSale(sale)
-    order.clearOrder()
-    setSentLineIds(new Set())
-    setCheckoutOpen(false)
-    setNotice(`Payment completed. Receipt ${sale.receiptNo}`)
+    await submitSalePayload(salePayload)
+  }
+
+  const discardPendingCheckout = () => {
+    writePendingCheckout(null)
+    setPendingRecovery(null)
+    setRecoveryError(null)
+    checkoutSubmissionRef.current = null
+    setNotice('Unconfirmed payment discarded.')
+  }
+
+  const retryPendingCheckout = async (pending: PendingCheckout) => {
+    setRecoveryBusy(true)
+    setRecoveryError(null)
+    try {
+      checkoutSubmissionRef.current = { key: pending.idempotencyKey, signature: pending.signature }
+      await submitSalePayload(pending.payload)
+    } catch (cause) {
+      setRecoveryError(cause instanceof Error ? cause.message : 'Unable to confirm payment.')
+    } finally {
+      setRecoveryBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -453,7 +554,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
               onHold={() => holdCurrentOrder('hold')}
               onVoid={handleVoid}
               onSendToKitchen={() => void sendToKitchen()}
-              onCheckout={() => setCheckoutOpen(true)}
+              onCheckout={beginCheckout}
               hasItems={order.lines.length > 0}
               canSend={unsentLines.length > 0}
               heldCount={heldOrders.length}
@@ -477,6 +578,34 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
           onRecall={handleRecall}
           onDelete={handleDeleteHeld}
         />
+
+        {pendingRecovery ? (
+          <div className="pos-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Unconfirmed payment">
+            <div className="pos-dialog">
+              <header className="pos-dialog-header">
+                <div>
+                  <h2>Unconfirmed payment</h2>
+                  <p>A previous checkout may have completed before the response was received.</p>
+                </div>
+              </header>
+              <div className="pos-dialog-body">
+                <div className="pos-checkout-summary">
+                  <div className="pos-checkout-row"><span>Amount</span><strong>{formatLkr(pendingRecovery.payload.total)}</strong></div>
+                  <div className="pos-checkout-row"><span>Method</span><strong>{pendingRecovery.payload.paymentMethod}</strong></div>
+                  <div className="pos-checkout-row"><span>Key</span><strong>{pendingRecovery.idempotencyKey}</strong></div>
+                </div>
+                <p className="pos-print-status">Retrying uses the original key: a completed sale reopens its receipt instead of charging twice.</p>
+                {recoveryError ? <div className="pos-checkout-error" role="alert">{recoveryError}</div> : null}
+              </div>
+              <footer className="pos-dialog-footer">
+                <button type="button" className="pos-dialog-btn" onClick={discardPendingCheckout} disabled={recoveryBusy}>Discard</button>
+                <button type="button" className="pos-dialog-btn primary" onClick={() => void retryPendingCheckout(pendingRecovery)} disabled={recoveryBusy}>
+                  {recoveryBusy ? 'Checking...' : 'Check payment / retry'}
+                </button>
+              </footer>
+            </div>
+          </div>
+        ) : null}
 
         {checkoutOpen ? (
           <CheckoutDialog
