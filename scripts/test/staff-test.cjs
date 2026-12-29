@@ -130,9 +130,9 @@ async function main() {
     expectCode(() => staff.createStaff(staffInput({ name: 'Ghost', email: 'ghost@example.com', positionId: 9999 }), actor), 'NOT_FOUND')
   })
 
-  await test('4. Branch names are validated against settings and blank emails stay unique-safe', () => {
+  await test('4. Branch names are validated against the branch directory and blank emails stay unique-safe', () => {
     expectCode(
-      () => staff.createStaff(staffInput({ name: 'Kandy Staff', email: 'kandy@example.com', branch: 'Kandy Branch' }), actor),
+      () => staff.createStaff(staffInput({ name: 'Kandy Staff', email: 'kandy@example.com', branch: 'Unknown Branch' }), actor),
       'VALIDATION_ERROR',
     )
     const noEmail = staff.createStaff(

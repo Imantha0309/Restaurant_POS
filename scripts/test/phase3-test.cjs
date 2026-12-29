@@ -192,6 +192,8 @@ async function main() {
     const { actor } = openFresh('case1')
     // Configure billing before connecting so the branch tree only exercises sync price rules.
     settings.updateSettings({ 'billing.taxEnabled': false, 'billing.serviceChargeEnabled': false }, actor)
+    const branchId = queryOne('SELECT id FROM branches ORDER BY id LIMIT 1').id
+    require('../../dist-electron/services/cash-service.js').openShift(actor, 0, 'Phase3 test shift', branchId)
     const seeded = findProductBySku('KT-101')
     assert.ok(seeded, 'seeded head-office product exists')
     assert.equal(seeded.price_cents, 245000)

@@ -77,6 +77,9 @@ function main() {
   const mgrA = auth.validateSession(mgrAToken)
   const cashierAId = auth.validateSession(cashierAToken).userId
 
+  const cashService = require('../../dist-electron/services/cash-service.js')
+  cashService.openShift(auth.validateSession(cashierAToken), 0, 'Cashier A shift')
+  cashService.openShift(auth.validateSession(cashierBToken), 0, 'Cashier B shift')
   const saleA = pos.createPosSale(sale(), auth.validateSession(cashierAToken))
   const saleB = pos.createPosSale(sale(), auth.validateSession(cashierBToken))
 
@@ -211,7 +214,9 @@ function main() {
   })
 
   test('Workflow completes: cashier takes payment and table frees after settle', () => {
-    const paid = tableOrders.advanceOrderStatus(cashierAToken, orderId, 'completed')
+    const paidOrder = tableOrders.recordOrderPayment(cashierAToken, orderId, { paymentMethod: 'card' })
+    assert.equal(paidOrder.paymentStatus, 'paid')
+    const paid = tableOrders.settleOrder(cashierAToken, orderId)
     assert.equal(paid.status, 'completed')
     assert.equal(paid.paymentStatus, 'paid')
   })

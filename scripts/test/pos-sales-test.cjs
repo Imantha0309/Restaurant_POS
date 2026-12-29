@@ -9,6 +9,7 @@ const auth = require('../../dist-electron/services/auth-service.js')
 const pos = require('../../dist-electron/services/pos-sales-service.js')
 const products = require('../../dist-electron/services/products-service.js')
 const settings = require('../../dist-electron/services/settings-service.js')
+const cashService = require('../../dist-electron/services/cash-service.js')
 
 const results = []
 
@@ -68,6 +69,9 @@ async function main() {
     { 'billing.taxEnabled': false, 'billing.serviceChargeEnabled': false },
     actor,
   )
+  // Cash sales require an active cashier shift; these cases exercise money,
+  // numbering and audit rules, so keep one shift open for the whole run.
+  cashService.openShift(actor, 50000, 'POS sales test shift', 1)
 
   await test('1. Money is stored as whole cents and returned as rupees', () => {
     const created = pos.createPosSale(sale(), actor)

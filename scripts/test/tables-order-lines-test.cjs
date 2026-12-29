@@ -78,6 +78,8 @@ async function main() {
     if (order.lines.length === 0) {
       order = tableOrdersService.addOrderLine(token, order.id, { name: 'Water', unitPrice: 0, quantity: 1, modifier: null })
     }
+    order = tableOrdersService.recordOrderPayment(token, order.id, { paymentMethod: 'card' })
+    assert.equal(order.paymentStatus, 'paid')
     const settled = tableOrdersService.settleOrder(token, order.id)
     assert.equal(settled.status, 'completed')
     assert.equal(settled.paymentStatus, 'paid')
