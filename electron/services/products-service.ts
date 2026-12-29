@@ -95,7 +95,7 @@ export interface ProductInput {
   price: number
   costPrice: number
   image: string
-  categoryId: number | null
+  categoryId: number
   categoryKey: string | null
   badge: string | null
   tags: string[]
@@ -871,12 +871,16 @@ function normalizeCategoryInput(raw: unknown): { key: string; name: string; desc
   return { key, name, description, sortOrder }
 }
 
-function normalizeProductInput(raw: unknown, existing?: ProductRow): ProductInput {
+function normalizeProductInput(
+  raw: unknown,
+  existing?: ProductRow,
+  allowAutoCode = false,
+): ProductInput {
   const value = objectInput(raw)
   const name = requiredText(value.name, 'Name', MAX_NAME)
   const codeRaw = value.code ?? value.sku ?? existing?.sku ?? ''
   const code = typeof codeRaw === 'string' ? codeRaw.trim() : ''
-  if (!code) {
+  if (!code && !allowAutoCode) {
     throw new AppError('VALIDATION_ERROR', 'Item code is required.')
   }
   if (code.length > MAX_SKU) {
@@ -966,6 +970,42 @@ function assertUniqueSku(sku: string, excludeId?: number): void {
   if (row && row.id !== excludeId) {
     throw new AppError('VALIDATION_ERROR', `Item code "${sku}" is already in use.`)
   }
+}
+
+/** Category-based SKU prefix: "hot-dishes" -> HD, "dessert" -> DES. */
+export function productCodePrefix(categoryKey: string): string {
+  const words = categoryKey.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  if (words.length === 0) return 'MN'
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase()
+  return words.map((word) => word[0]).join('').slice(0, 4).toUpperCase()
+}
+
+/** Next unused code for the category, computed inside the write transaction. */
+function nextProductCode(categoryKey: string, reserved: Set<string> = new Set()): string {
+  const prefix = productCodePrefix(categoryKey)
+  const rows = sqliteAdapter.query<{ sku: string }>('SELECT sku FROM products WHERE sku LIKE ?', [
+    `${prefix}-%`,
+  ])
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`)
+  let max = 0
+  for (const row of rows) {
+    const match = pattern.exec(row.sku)
+    if (match) max = Math.max(max, Number(match[1]))
+  }
+  let next = max + 1
+  let code = `${prefix}-${String(next).padStart(3, '0')}`
+  while (
+    reserved.has(code) ||
+    sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM products WHERE sku = ?', [code])
+  ) {
+    next += 1
+    code = `${prefix}-${String(next).padStart(3, '0')}`
+  }
+  return code
+}
+
+function isUniqueSkuError(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed: products\.sku/i.test(error.message)
 }
 
 // ---------------------------------------------------------------------------
@@ -1103,38 +1143,65 @@ export function getProduct(idOrUid: unknown): ProductRecord {
 export function createProduct(input: unknown, actor: ActorContext): ProductRecord {
   requireContextPermission(actor, 'menu.manage')
   assertPolicy('menu.addLocalItems')
-  const data = normalizeProductInput(input)
-  assertUniqueSku(data.code)
-  const productId = sqliteAdapter.transaction(() => {
-    const result = sqliteAdapter.execute(
-      `INSERT INTO products
-         (sku, name, description, category_id, price_cents, cost_price_cents, image_ref, badge,
-          tags_json, modifiers_json, station, tax_group, is_available, stock_tracked, stock_qty,
-          is_archived, sort_order, origin_branch_uid, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, datetime('now'), datetime('now'))`,
-      [
-        data.code,
-        data.name,
-        data.description,
-        data.categoryId,
-        data.price,
-        data.costPrice,
-        data.image || null,
-        data.badge,
-        JSON.stringify(data.tags),
-        JSON.stringify(data.modifiers),
-        data.station,
-        data.taxGroup,
-        data.isAvailable ? 1 : 0,
-        data.sortOrder,
-        currentBranchId(),
-      ],
-    )
-    replaceRecipe(result.lastInsertRowid, data.recipe ?? [])
-    replaceVariants(result.lastInsertRowid, data.variants ?? [])
-    replaceOptionGroups(result.lastInsertRowid, data.optionGroups ?? [])
-    return result.lastInsertRowid
+  const raw = objectInput(input)
+  const autoCode = raw.autoCode === true
+  const data = normalizeProductInput(input, undefined, autoCode)
+  // Auto-coded items always get a fresh code inside the write transaction so
+  // two users adding at the same time can never end up with the same code.
+  if (autoCode) data.code = ''
+  if (data.code) assertUniqueSku(data.code)
+  const category = requireCategoryRow(data.categoryId)
+  let productId = 0
+
+  sqliteAdapter.transaction(() => {
+    // The INSERT plus all child rows are one write. Auto codes are re-read
+    // inside the transaction so concurrent adds can never reuse a code.
+    const reserved = new Set<string>()
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const sku = data.code || nextProductCode(category.key, reserved)
+      try {
+        const result = sqliteAdapter.execute(
+          `INSERT INTO products
+             (sku, name, description, category_id, price_cents, cost_price_cents, image_ref, badge,
+              tags_json, modifiers_json, station, tax_group, is_available, stock_tracked, stock_qty,
+              is_archived, sort_order, origin_branch_uid, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, datetime('now'), datetime('now'))`,
+          [
+            sku,
+            data.name,
+            data.description,
+            data.categoryId,
+            data.price,
+            data.costPrice,
+            data.image || null,
+            data.badge,
+            JSON.stringify(data.tags),
+            JSON.stringify(data.modifiers),
+            data.station,
+            data.taxGroup,
+            data.isAvailable ? 1 : 0,
+            data.sortOrder,
+            currentBranchId(),
+          ],
+        )
+        productId = result.lastInsertRowid
+        replaceRecipe(productId, data.recipe ?? [])
+        replaceVariants(productId, data.variants ?? [])
+        replaceOptionGroups(productId, data.optionGroups ?? [])
+        return
+      } catch (error) {
+        if (!isUniqueSkuError(error)) throw error
+        if (data.code) {
+          throw new AppError('VALIDATION_ERROR', `Item code "${sku}" is already in use.`)
+        }
+        reserved.add(sku)
+      }
+    }
   })
+  if (!productId) {
+    throw new AppError('VALIDATION_ERROR', 'Unable to generate a unique item code. Try again.')
+  }
+
   const row = readProductRowById(productId)!
   recordAudit({
     userId: actor.userId,

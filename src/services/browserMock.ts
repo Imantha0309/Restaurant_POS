@@ -7,7 +7,7 @@
  * the desktop backend.
  */
 
-import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, MenuCategory, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
+import type { AvailabilityRecord, AuthIdentity, ElectronApi, IpcResult, MenuCategory, MenuImageFetchResult, MenuImageSearchResult, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
 import { CATEGORIES, PRODUCTS } from '../features/pos/data/sampleData'
 import type { TablesSnapshot } from '../features/tables/types'
 import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
@@ -423,9 +423,34 @@ function touchSummary(snapshot: TablesSnapshot): void {
   } as any
 }
 
-const MENU_KEY = 'mock_menu_state'
+const MENU_KEY = 'mock_menu_state_v2'
 
-interface MockMenuState {
+function mockCodePrefix(categoryKey: string): string {
+  const words = categoryKey.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  if (words.length === 0) return 'MN'
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase()
+  return words.map((word) => word[0]).join('').slice(0, 4).toUpperCase()
+}
+
+function mockNextCode(categoryKey: string, existing: string[]): string {
+  const prefix = mockCodePrefix(categoryKey)
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`)
+  const taken = new Set(existing.map((code) => code.trim().toUpperCase()))
+  let max = 0
+  for (const code of taken) {
+    const match = pattern.exec(code)
+    if (match) max = Math.max(max, Number(match[1]))
+  }
+  let next = max + 1
+  let code = `${prefix}-${String(next).padStart(3, '0')}`
+  while (taken.has(code)) {
+    next += 1
+    code = `${prefix}-${String(next).padStart(3, '0')}`
+  }
+  return code
+}
+
+export interface MockMenuState {
   categories: MenuCategory[]
   products: MenuProduct[]
 }
@@ -1469,12 +1494,17 @@ export const browserMock: ElectronApi = {
       const state = readMenuState()
       const now = new Date().toISOString()
       const name = String(v.name ?? '').trim()
-      const code = String(v.code ?? '').trim() || `C-${Date.now().toString().slice(-4)}`
       const price = Number(v.price)
       if (!name || !Number.isFinite(price) || price <= 0) return fail('Name and a valid price are required.')
-      if (state.products.some((p) => p.sku === code)) return fail(`Item code "${code}" is already in use.`)
       const categoryKey = String(v.categoryKey ?? v.category ?? 'hot-dishes')
       const category = state.categories.find((c) => c.key === categoryKey) ?? state.categories[0]
+      const autoCode = v.autoCode === true
+      const typedCode = String(v.code ?? '').trim()
+      const code =
+        autoCode || !typedCode
+          ? mockNextCode(category?.key ?? categoryKey, state.products.map((p) => p.sku))
+          : typedCode
+      if (state.products.some((p) => p.sku === code)) return fail(`Item code "${code}" is already in use.`)
       const imageInput = typeof v.image === 'string' ? v.image.trim() : ''
       const savedImage = imageInput && imageInput.length < 1_500_000
         ? (() => { try { localStorage.setItem(`mock_menu_image_${Date.now()}`, imageInput); return `mock-image:${Date.now()}` } catch { return '' } })()
@@ -1575,6 +1605,84 @@ export const browserMock: ElectronApi = {
       product.updatedAt = new Date().toISOString()
       writeMenuState(state)
       return ok(product)
+    },
+    async searchImages(_token: string, query: string) {
+      const q = query.trim()
+      if (q.length < 2) return fail('Enter at least 2 characters to search images.')
+      const url = new URL('https://api.openverse.org/v1/images/')
+      url.searchParams.set('q', q)
+      url.searchParams.set('license', 'by,by-sa,cc0,pdm')
+      url.searchParams.set('page_size', '16')
+      url.searchParams.set('mature', 'false')
+      try {
+        const response = await fetch(url, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+        })
+        if (!response.ok) return fail('Image search is unavailable right now. Try again in a moment.')
+        const payload = (await response.json()) as { results?: Array<Record<string, unknown>> }
+        const allowedLicenses = new Set(['by', 'by-sa', 'cc0', 'pdm'])
+        const seen = new Set<string>()
+        const images: MenuImageSearchResult[] = []
+        for (const entry of payload.results ?? []) {
+          const id = typeof entry.id === 'string' ? entry.id : ''
+          const imageUrl = typeof entry.url === 'string' ? entry.url : ''
+          const thumbnailUrl = typeof entry.thumbnail === 'string' ? entry.thumbnail : ''
+          const licenseKey = typeof entry.license === 'string' ? entry.license.toLowerCase() : ''
+          if (!id || !imageUrl || !thumbnailUrl || seen.has(id)) continue
+          if (!allowedLicenses.has(licenseKey)) continue
+          if (!imageUrl.startsWith('https://') || !thumbnailUrl.startsWith('https://')) continue
+          seen.add(id)
+          images.push({
+            id,
+            title: typeof entry.title === 'string' && entry.title.trim() ? entry.title.trim() : 'Untitled image',
+            thumbnailUrl,
+            imageUrl,
+            license: licenseKey.toUpperCase(),
+            licenseVersion: typeof entry.license_version === 'string' ? entry.license_version : '',
+            creator: typeof entry.creator === 'string' && entry.creator.trim() ? entry.creator.trim() : 'Unknown creator',
+            landingUrl: typeof entry.foreign_landing_url === 'string' ? entry.foreign_landing_url : '',
+            source: typeof entry.source === 'string' ? entry.source : 'Openverse',
+          })
+        }
+        return ok(images)
+      } catch {
+        return fail('Image search needs an internet connection. Check the connection and try again.')
+      }
+    },
+    async fetchImage(_token: string, imageUrl: string) {
+      if (!imageUrl.trim().startsWith('https://')) return fail('Only secure https image addresses are allowed.')
+      try {
+        const parsed = new URL(imageUrl)
+        const host = parsed.hostname.toLowerCase()
+        if (
+          !host.includes('.') ||
+          host === 'localhost' ||
+          host.endsWith('.localhost') ||
+          host.endsWith('.local') ||
+          /^[0-9.]+$/.test(host) ||
+          host.includes(':')
+        ) {
+          return fail('The image address must point to a public website.')
+        }
+        const response = await fetch(parsed.toString(), { signal: AbortSignal.timeout(15_000) })
+        if (!response.ok) return fail('The image could not be downloaded from its source.')
+        const blob = await response.blob()
+        if (!blob.type.startsWith('image/')) return fail('The selected link is not a supported image.')
+        if (blob.size === 0) return fail('The downloaded image file is empty.')
+        if (blob.size > 2 * 1024 * 1024) return fail('Image must be under 2MB.')
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+          reader.onerror = () => reject(new Error('Unable to read the image.'))
+          reader.readAsDataURL(blob)
+        })
+        if (!dataUrl) return fail('Unable to download the image.')
+        const result: MenuImageFetchResult = { dataUrl, mime: blob.type, bytes: blob.size }
+        return ok(result)
+      } catch {
+        return fail('Unable to download the image. Check your internet connection and try again.')
+      }
     },
   },
 

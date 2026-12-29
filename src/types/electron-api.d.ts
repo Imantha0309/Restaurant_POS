@@ -147,6 +147,24 @@ export interface MenuProduct {
   updatedAt: string
 }
 
+export interface MenuImageSearchResult {
+  id: string
+  title: string
+  thumbnailUrl: string
+  imageUrl: string
+  license: string
+  licenseVersion: string
+  creator: string
+  landingUrl: string
+  source: string
+}
+
+export interface MenuImageFetchResult {
+  dataUrl: string
+  mime: string
+  bytes: number
+}
+
 export interface PolicyView {
   key: string
   label: string
@@ -567,6 +585,8 @@ export interface ElectronApi {
     archiveProduct(token: string, id: number, archived: boolean): Promise<IpcResult<MenuProduct>>
     setSoldOut(token: string, id: number, isSoldOut: boolean): Promise<IpcResult<MenuProduct>>
     setPriceOverride(token: string, id: number, price: number | null): Promise<IpcResult<MenuProduct>>
+    searchImages(token: string, query: string): Promise<IpcResult<MenuImageSearchResult[]>>
+    fetchImage(token: string, url: string): Promise<IpcResult<MenuImageFetchResult>>
   }
   policies: {
     list(token?: string | null): Promise<IpcResult<PolicyView[]>>

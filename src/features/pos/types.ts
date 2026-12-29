@@ -10,6 +10,7 @@ export type CategoryKey =
   | 'grill'
   | 'appetizer'
   | 'dessert'
+  | 'beverage'
   /* Legacy keys stay available so existing filters and quick items keep working. */
   | 'fried-rice-kottu'
   | 'rice-curry'

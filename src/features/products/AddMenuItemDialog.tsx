@@ -1,17 +1,25 @@
-import { useCallback, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 
+import { AppIcon } from '../../components/common/AppIcon'
+import { formatLkr } from '../../utils/currency'
 import type { NewMenuItemInput } from '../pos/hooks/useProductCatalog'
+import { ImagePickerDialog } from './ImagePickerDialog'
+import { suggestProductCode } from './productCode'
 
 interface AddMenuItemDialogProps {
   open: boolean
+  token?: string | null
   categories: Array<{ key: string; name: string }>
   inventoryItems: Array<{ id: number; name: string; unit: string }>
+  existingCodes: string[]
   onClose: () => void
   onAdd: (input: NewMenuItemInput) => Promise<unknown> | unknown
 }
 
 const STATIONS = ['kitchen', 'bar', 'grill', 'cold', 'bakery']
 const TAX_GROUPS = ['standard', 'zero', 'exempt']
+const PRICE_PRESETS = [250, 500, 750, 1000, 1500, 2000, 2500, 3000]
+const PRICE_STEP = 50
 
 const INITIAL_FORM = {
   name: '',
@@ -20,7 +28,7 @@ const INITIAL_FORM = {
   price: '',
   costPrice: '',
   image: '',
-  category: 'hot-dishes',
+  category: '',
   badge: '',
   station: 'kitchen',
   taxGroup: 'standard',
@@ -51,8 +59,10 @@ interface OptionGroupDraft {
 
 export function AddMenuItemDialog({
   open,
+  token = null,
   categories,
   inventoryItems,
+  existingCodes,
   onClose,
   onAdd,
 }: AddMenuItemDialogProps) {
@@ -63,7 +73,18 @@ export function AddMenuItemDialog({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [codeTouched, setCodeTouched] = useState(false)
+  const [imagePickerOpen, setImagePickerOpen] = useState(false)
+
+  const selectedCategory = categories.some((category) => category.key === form.category)
+    ? form.category
+    : categories[0]?.key ?? ''
+  const suggestedCode = useMemo(
+    () => (selectedCategory ? suggestProductCode(selectedCategory, existingCodes) : ''),
+    [existingCodes, selectedCategory],
+  )
+  const shownCode = codeTouched ? form.code : suggestedCode
+  const parsedPrice = Number(form.price)
 
   const hasUnsavedChanges =
     form.name !== INITIAL_FORM.name ||
@@ -127,29 +148,6 @@ export function AddMenuItemDialog({
     setError(null)
   }
 
-  const handleImageFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/')) {
-      setError('Please select a valid image file.')
-      return
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setError('Image must be under 2MB.')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const dataUrl = typeof e.target?.result === 'string' ? e.target.result : ''
-      if (dataUrl) {
-        setForm((current) => ({ ...current, image: dataUrl }))
-        setDirty(true)
-        setError(null)
-      }
-    }
-    reader.readAsDataURL(file)
-  }
-
   if (!open) return null
 
   const submit = async (event: FormEvent) => {
@@ -170,9 +168,19 @@ export function AddMenuItemDialog({
       setError('Enter a valid cost price (zero or greater).')
       return
     }
-    if (!categories.some((cat) => cat.key === form.category)) {
+    if (!selectedCategory || !categories.some((cat) => cat.key === selectedCategory)) {
       setError('Please select a valid category.')
       return
+    }
+    if (codeTouched) {
+      if (!form.code.trim()) {
+        setError('Item code is required.')
+        return
+      }
+      if (existingCodes.some((code) => code === form.code.trim())) {
+        setError(`Item code "${form.code.trim()}" is already in use.`)
+        return
+      }
     }
     const recipeLines = recipe.map((row) => ({
       inventoryItemId: Number(row.inventoryItemId),
@@ -247,15 +255,17 @@ export function AddMenuItemDialog({
     }
 
     setSaving(true)
+    const autoCode = !codeTouched
     try {
       await onAdd({
         name,
-        code: form.code.trim(),
+        code: autoCode ? '' : shownCode.trim(),
+        autoCode,
         description: form.description.trim(),
         price,
         costPrice,
         image: form.image.trim(),
-        category: form.category as NewMenuItemInput['category'],
+        category: selectedCategory as NewMenuItemInput['category'],
         badge: form.badge.trim() || undefined,
         station: form.station,
         taxGroup: form.taxGroup,
@@ -279,8 +289,9 @@ export function AddMenuItemDialog({
       setRecipe([])
       setSizes([])
       setOptionGroups([])
+      setCodeTouched(false)
+      setImagePickerOpen(false)
       setDirty(false)
-      if (fileRef.current) fileRef.current.value = ''
       onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to add menu item.')
@@ -295,6 +306,12 @@ export function AddMenuItemDialog({
         return
       }
     }
+    setForm(INITIAL_FORM)
+    setRecipe([])
+    setSizes([])
+    setOptionGroups([])
+    setCodeTouched(false)
+    setImagePickerOpen(false)
     setError(null)
     setDirty(false)
     onClose()
@@ -333,29 +350,104 @@ export function AddMenuItemDialog({
 
               <label className="add-menu-field">
                 <span>Item code (SKU)</span>
-                <input value={form.code} onChange={(e) => update('code', e.target.value)} placeholder="e.g. KT-201" />
+                <div className="add-menu-code-row">
+                  <input
+                    value={shownCode}
+                    onChange={(e) => {
+                      setCodeTouched(true)
+                      update('code', e.target.value)
+                    }}
+                    placeholder="Auto-generated"
+                  />
+                  {codeTouched ? (
+                    <button
+                      type="button"
+                      className="pos-dialog-btn add-menu-code-btn"
+                      onClick={() => {
+                        setCodeTouched(false)
+                        setForm((current) => ({ ...current, code: '' }))
+                        setError(null)
+                      }}
+                      title="Use the suggested code for this category"
+                    >
+                      Suggest
+                    </button>
+                  ) : null}
+                </div>
+                <small className="add-menu-field-hint">
+                  {codeTouched ? 'Custom code' : 'Suggested from the selected category'}
+                </small>
               </label>
 
               <label className="add-menu-field">
                 <span>Category *</span>
-                <select value={form.category} onChange={(e) => update('category', e.target.value)}>
+                <select
+                  value={selectedCategory}
+                  onChange={(e) => {
+                    update('category', e.target.value)
+                    if (!codeTouched) setForm((current) => ({ ...current, code: '' }))
+                  }}
+                >
                   {categories.map((cat) => (
                     <option key={cat.key} value={cat.key}>{cat.name}</option>
                   ))}
                 </select>
               </label>
 
-              <label className="add-menu-field">
+              <div className="add-menu-field">
                 <span>Price (LKR) *</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.price}
-                  onChange={(e) => update('price', e.target.value)}
-                  placeholder="0.00"
-                />
-              </label>
+                <div className="add-menu-price-row">
+                  <button
+                    type="button"
+                    className="pos-dialog-btn add-menu-price-step"
+                    aria-label="Decrease price"
+                    onClick={() =>
+                      update('price', String(Math.max(0, (Number(form.price) || 0) - PRICE_STEP)))
+                    }
+                  >
+                    −
+                  </button>
+                  <div className="add-menu-price-input">
+                    <em aria-hidden="true">Rs.</em>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.price}
+                      onChange={(e) => update('price', e.target.value)}
+                      placeholder="0.00"
+                      aria-label="Price in LKR"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="pos-dialog-btn add-menu-price-step"
+                    aria-label="Increase price"
+                    onClick={() => update('price', String((Number(form.price) || 0) + PRICE_STEP))}
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="add-menu-price-presets" role="group" aria-label="Quick price presets">
+                  {PRICE_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`add-menu-price-chip${
+                        Number(form.price) === preset ? ' is-active' : ''
+                      }`}
+                      onClick={() => update('price', String(preset))}
+                    >
+                      {preset.toLocaleString('en-LK')}
+                    </button>
+                  ))}
+                </div>
+                <small className="add-menu-field-hint">
+                  {Number.isFinite(parsedPrice) && parsedPrice > 0
+                    ? formatLkr(parsedPrice)
+                    : 'Type an amount or pick a quick price'}
+                </small>
+              </div>
             </div>
 
             <label className="add-menu-field">
@@ -633,37 +725,45 @@ export function AddMenuItemDialog({
               </label>
             </div>
 
-            <div className="add-menu-form-grid">
-              <label className="add-menu-field">
-                <span>Image URL</span>
-                <input
-                  value={form.image}
-                  onChange={(e) => update('image', e.target.value)}
-                  placeholder="https://..."
-                />
-              </label>
-            </div>
-
-            <div className="add-menu-image-row">
-              <label className="add-menu-field">
-                <span>Or upload image</span>
-                <input ref={fileRef} type="file" accept="image/*" onChange={handleImageFile} />
-              </label>
-              {form.image ? (
-                <div className="add-menu-image-preview">
-                  <img src={form.image} alt="Preview" />
-                  <button
-                    type="button"
-                    className="pos-dialog-btn"
-                    onClick={() => {
-                      update('image', '')
-                      if (fileRef.current) fileRef.current.value = ''
-                    }}
-                  >
-                    Remove
-                  </button>
+            <div className="add-menu-field add-menu-image-field">
+              <span>Menu item image</span>
+              <div className="add-menu-image-row">
+                {form.image ? (
+                  <div className="add-menu-image-preview">
+                    <img src={form.image} alt="Selected menu item preview" />
+                  </div>
+                ) : (
+                  <div className="add-menu-image-placeholder" aria-hidden="true">
+                    <AppIcon name="menu" size={22} />
+                  </div>
+                )}
+                <div className="add-menu-image-actions">
+                  <div className="add-menu-image-buttons">
+                    <button
+                      type="button"
+                      className="pos-dialog-btn"
+                      onClick={() => setImagePickerOpen(true)}
+                      disabled={!token}
+                      title={token ? 'Search online or upload an image' : 'Sign in to choose an image'}
+                    >
+                      Choose image
+                    </button>
+                    {form.image ? (
+                      <button
+                        type="button"
+                        className="pos-dialog-btn"
+                        onClick={() => update('image', '')}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                  <small className="add-menu-field-hint">
+                    Search free-licence photos online or upload from this computer. Images are saved
+                    locally so they work offline.
+                  </small>
                 </div>
-              ) : null}
+              </div>
             </div>
 
             {error ? <div className="pos-checkout-error" role="alert">{error}</div> : null}
@@ -679,6 +779,17 @@ export function AddMenuItemDialog({
           </footer>
         </form>
       </div>
+      {imagePickerOpen ? (
+        <ImagePickerDialog
+          token={token}
+          initialQuery={form.name}
+          onClose={() => setImagePickerOpen(false)}
+          onSelect={(picked) => {
+            update('image', picked.dataUrl)
+            setImagePickerOpen(false)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

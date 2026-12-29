@@ -45,6 +45,7 @@ import {
   updateCategory,
   updateProduct,
 } from '../services/products-service'
+import { fetchMenuImage, searchMenuImages } from '../services/menu-image-service'
 import { listPolicies } from '../services/policy-service'
 import { connectSync, disconnectSync, enableSync, getSyncStatus, scheduleSyncSoon, syncNow, checkConnection, disableSync } from '../services/sync-service'
 import { createInventoryItem, listInventoryItems, previewInventoryItems, removeInventoryItem, updateInventoryItem } from '../services/inventory-service'
@@ -283,6 +284,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('menu:setSoldOut', (_event, token: unknown, id: unknown, isSoldOut: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.markSoldOut'); if (typeof isSoldOut !== 'boolean') throw new Error('Sold-out flag must be true or false.'); const result = setProductSoldOut(id, isSoldOut, actor); scheduleSyncSoon(); return result }))
 
   ipcMain.handle('menu:setPriceOverride', (_event, token: unknown, id: unknown, price: unknown) => handleIpc(() => { const actor = requirePermission(token, 'menu.manage'); const result = setProductPriceOverride(id, price, actor); scheduleSyncSoon(); return result }))
+ipcMain.handle('menu:searchImages', (_event, token: unknown, query: unknown) => handleIpcAsync(async () => { requirePermission(token, 'menu.manage'); return searchMenuImages(query) }))
+ipcMain.handle('menu:fetchImage', (_event, token: unknown, url: unknown) => handleIpcAsync(async () => { requirePermission(token, 'menu.manage'); return fetchMenuImage(url) }))
 
   ipcMain.handle('policies:list', (_event, token: unknown) => handleIpc(() => { if (typeof token === 'string' && token) requirePermission(token, 'app.access'); return listPolicies() }))
 

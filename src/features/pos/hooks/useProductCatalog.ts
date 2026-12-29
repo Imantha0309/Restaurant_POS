@@ -31,6 +31,8 @@ export interface NewMenuItemInput {
     choices: Array<{ name: string; priceDelta: number }>
   }>
   isAvailable?: boolean
+  /** Let the main process generate a unique category-based item code. */
+  autoCode?: boolean
 }
 
 function toCategoryKey(value: string): CategoryKey {
@@ -163,7 +165,8 @@ export function useProductCatalog(token: string | null = null) {
       const created = unwrap(
         await getElectronApi().menu.createProduct(token, {
           name,
-          code: input.code.trim() || `C-${Date.now().toString().slice(-4)}`,
+          code: input.code.trim(),
+          autoCode: input.autoCode === true,
           description: input.description.trim(),
           price,
           costPrice: input.costPrice ?? 0,

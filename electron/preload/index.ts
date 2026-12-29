@@ -557,6 +557,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('menu:setSoldOut', token, id, isSoldOut),
     setPriceOverride: (token: string, id: number, price: number | null): Promise<IpcResult<unknown>> =>
       ipcRenderer.invoke('menu:setPriceOverride', token, id, price),
+    searchImages: (token: string, query: string): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:searchImages', token, query),
+    fetchImage: (token: string, url: string): Promise<IpcResult<unknown>> =>
+      ipcRenderer.invoke('menu:fetchImage', token, url),
   },
 
   policies: {

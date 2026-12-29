@@ -394,8 +394,10 @@ export function ProductsPage({ token = null }: ProductsPageProps) {
 
       <AddMenuItemDialog
         open={addOpen}
+        token={token}
         categories={categories.filter((category) => !category.isArchived).map((category) => ({ key: category.key, name: category.name }))}
         inventoryItems={inventoryItems.map((item) => ({ id: item.id, name: item.name, unit: item.unit }))}
+        existingCodes={menuProducts.map((product) => product.code)}
         onClose={() => setAddOpen(false)}
         onAdd={addProduct}
       />
