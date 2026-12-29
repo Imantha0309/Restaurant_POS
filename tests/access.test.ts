@@ -43,10 +43,11 @@ describe('accessProfileFor', () => {
 })
 
 describe('roleLabel', () => {
-  it('uses friendly names and falls back to the key', () => {
+  it('uses friendly names and title-cases unknown role keys', () => {
     expect(roleLabel('branch_manager')).toBe('Branch Manager')
     expect(roleLabel('kitchen_staff')).toBe('Kitchen')
-    expect(roleLabel('mystery_role')).toBe('mystery role')
+    expect(roleLabel('mystery_role')).toBe('Mystery Role')
+    expect(roleLabel('custom_barista')).toBe('Barista')
   })
 })
 
