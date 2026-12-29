@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto'
+
 import { recordAudit } from './audit-service'
+import { appendShiftCashMovement, findOpenShiftForCashier } from './cash-service'
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
-import { toCents, toRupees } from './money'
+import { deductKitchenLines, resolveProductId, restoreDeductedLines } from './inventory-deduction-service'
 import { nextOrderNo as nextDocumentOrderNo } from './numbering'
 import {
   assertBranchAccess,
@@ -37,6 +40,11 @@ interface OrderRow {
   reservation_id: number | null
   status: OrderStatus
   payment_status: string
+  payment_method: string | null
+  branch_id: number | null
+  discount_amount_cents: number
+  service_charge_cents: number
+  tax_amount_cents: number
   is_split: number
   merged_into_order_id: number | null
   bill_requested_at?: string | null
@@ -85,15 +93,18 @@ function text(value: unknown, label: string, required = true): string {
   return trimmed
 }
 
-function money(value: unknown, label: string): number {
+/** Validate a rupee amount and return integer cents in a single conversion.
+ *  Avoids the double rupees->cents->rupees->cents round trip that can drift
+ *  by a cent on fractional values. */
+function centsFromRupees(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new AppError('VALIDATION_ERROR', `${label} must be a non-negative number.`)
   }
-  return Math.round(value * 100) / 100
-}
-
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
+  const cents = Math.round(value * 100)
+  if (!Number.isSafeInteger(cents)) {
+    throw new AppError('VALIDATION_ERROR', `${label} is out of range.`)
+  }
+  return cents
 }
 
 function getOrderRecord(orderId: number): TableOrderRecord | undefined {
@@ -107,10 +118,85 @@ function nextOrderNo(): string {
 function getRawOrder(orderId: number): OrderRow | undefined {
   return sqliteAdapter.queryOne<OrderRow>(
     `SELECT id, order_no, table_id, customer_id, reservation_id, status, payment_status,
-            is_split, merged_into_order_id
+            payment_method, branch_id, discount_amount_cents, service_charge_cents, tax_amount_cents,
+            is_split, merged_into_order_id, bill_requested_at
        FROM table_orders WHERE id = ?`,
     [orderId],
   )
+}
+
+/**
+ * Bill total in cents: live lines plus saved service charge, tax and discount.
+ * This is the same total splitBill uses; cancelled lines remain part of the
+ * saved bill until the order is cancelled.
+ */
+function orderTotalCents(orderId: number): number {
+  const lines = sqliteAdapter.queryOne<{ total: number }>(
+    `SELECT COALESCE(SUM(unit_price_cents * quantity), 0) AS total FROM order_lines WHERE order_id = ?`,
+    [orderId],
+  )!.total
+  const order = sqliteAdapter.queryOne<{
+    service_charge_cents: number
+    tax_amount_cents: number
+    discount_amount_cents: number
+  }>(
+    `SELECT service_charge_cents, tax_amount_cents, discount_amount_cents FROM table_orders WHERE id = ?`,
+    [orderId],
+  )!
+  return lines + order.service_charge_cents + order.tax_amount_cents - order.discount_amount_cents
+}
+
+function paymentTotalsCents(orderId: number): { paidCents: number; distinctMethods: string[] } {
+  const row = sqliteAdapter.queryOne<{ paid: number }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS paid FROM table_order_payments WHERE order_id = ?`,
+    [orderId],
+  )!
+  const methods = sqliteAdapter
+    .query<{ payment_method: string }>(
+      'SELECT DISTINCT payment_method FROM table_order_payments WHERE order_id = ? ORDER BY payment_method',
+      [orderId],
+    )
+    .map((entry) => entry.payment_method)
+  return { paidCents: row.paid, distinctMethods: methods }
+}
+
+function derivedPaymentMethod(methods: string[]): string | null {
+  if (methods.length === 0) return null
+  return methods.length === 1 ? methods[0]! : 'split'
+}
+
+type OrderPaymentStatus = 'unpaid' | 'partial' | 'paid'
+
+function statusForAmounts(paidCents: number, totalCents: number): OrderPaymentStatus {
+  if (paidCents <= 0) return 'unpaid'
+  if (totalCents > 0 && paidCents >= totalCents) return 'paid'
+  return 'partial'
+}
+
+/**
+ * Recompute and persist an order's payment status from its captured payment
+ * rows. Caller owns the transaction. `refundedCents` is subtracted by callers
+ * that reopen an order after a refund.
+ */
+function syncOrderPaymentState(orderId: number, refundedCents = 0): OrderPaymentStatus {
+  const totalCents = orderTotalCents(orderId)
+  const { paidCents, distinctMethods } = paymentTotalsCents(orderId)
+  const netPaid = Math.max(0, paidCents - refundedCents)
+  const status = statusForAmounts(netPaid, totalCents)
+  const method = netPaid > 0 ? derivedPaymentMethod(distinctMethods) : null
+  sqliteAdapter.execute(
+    `UPDATE table_orders SET payment_status = ?, payment_method = ?,
+            updated_at = datetime('now') WHERE id = ?`,
+    [status, method, orderId],
+  )
+  return status
+}
+
+function refundedCentsForOrder(orderId: number): number {
+  return sqliteAdapter.queryOne<{ total: number }>(
+    'SELECT COALESCE(SUM(amount_cents), 0) AS total FROM refunds WHERE order_id = ?',
+    [orderId],
+  )!.total
 }
 
 interface MergeRow {
@@ -179,10 +265,13 @@ function parseCustomSplitInput(value: Record<string, unknown>) {
     mode: 'custom' as const,
     splits: value.splits.map((entry) => {
       const input = objectInput(entry, 'Bill split')
-      const amount = round2(money(input.amount, 'Amount'))
+      const rawAmount = input.amount
+      if (typeof rawAmount !== 'number' || !Number.isFinite(rawAmount) || rawAmount < 0) {
+        throw new AppError('VALIDATION_ERROR', 'Amount must be a non-negative number.')
+      }
       return {
         customerLabel: text(input.customerLabel, 'Bill name'),
-        amount,
+        amount: rawAmount,
       }
     }),
   }
@@ -254,9 +343,10 @@ export function openTableOrder(token: unknown, value: unknown): TableOrderRecord
     const orderNo = nextOrderNo()
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status, cashier_name, note, branch_id)
-       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?)`,
-      [orderNo, tableId, customerId, reservationId, actor.fullName || null, note, resolveWriteBranchId(actor)],
+        (order_no, table_id, customer_id, reservation_id, order_type, status, payment_status,
+         cashier_user_id, cashier_name, note, branch_id)
+       VALUES (?, ?, ?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?, ?)`,
+      [orderNo, tableId, customerId, reservationId, actor.userId, actor.fullName || null, note, resolveWriteBranchId(actor)],
     )
     sqliteAdapter.execute(
       `UPDATE dining_tables
@@ -319,14 +409,31 @@ export function advanceOrderStatus(token: unknown, orderIdValue: unknown, nextVa
       )
     }
     const closes = next === 'completed' || next === 'cancelled' || next === 'refunded'
+    if (next === 'cancelled') {
+      const lineStatuses = new Map(
+        sqliteAdapter
+          .query<{ id: number; kitchen_status: string }>(
+            'SELECT id, kitchen_status FROM order_lines WHERE order_id = ?',
+            [orderId],
+          )
+          .map((line) => [line.id, line.kitchen_status]),
+      )
+      restoreDeductedLines(
+        orderId,
+        lineStatuses,
+        actor as ActorContext,
+        reason ? `Order cancelled: ${reason}` : 'Order cancelled before preparation',
+      )
+    }
+    // Completing an order is a kitchen/service action. It never marks the
+    // order paid; payment status changes only when payment is captured.
     sqliteAdapter.execute(
       `UPDATE table_orders
           SET status = ?,
-              payment_status = CASE WHEN ? = 'completed' THEN 'paid' ELSE payment_status END,
               updated_at = datetime('now'),
               completed_at = CASE WHEN ? IN ('completed', 'cancelled', 'refunded') THEN datetime('now') ELSE NULL END
         WHERE id = ?`,
-      [next, next, next, orderId],
+      [next, next, orderId],
     )
     if (!closes && order.table_id !== null) {
       sqliteAdapter.execute(
@@ -400,11 +507,14 @@ export function reopenOrder(token: unknown, orderIdValue: unknown): TableOrderRe
     }
     sqliteAdapter.execute(
       `UPDATE table_orders
-          SET status = 'new', payment_status = 'unpaid', bill_printed_at = NULL, bill_requested_at = NULL,
+          SET status = 'new', bill_printed_at = NULL, bill_requested_at = NULL,
               completed_at = NULL, updated_at = datetime('now')
         WHERE id = ?`,
       [orderId],
     )
+    // Reopening restores the order to editable service state. Its payment
+    // status reflects whatever has actually been collected and not refunded.
+    syncOrderPaymentState(orderId, refundedCentsForOrder(orderId))
     sqliteAdapter.execute(
       `UPDATE dining_tables
           SET status = 'occupied', occupancy_started_at = datetime('now'),
@@ -537,12 +647,13 @@ export function mergeTables(token: unknown, primaryValue: unknown, tableIdsValue
     const orderNo = nextOrderNo()
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-        (order_no, table_id, order_type, status, payment_status, cashier_name,
+        (order_no, table_id, order_type, status, payment_status, cashier_user_id, cashier_name,
          discount_amount_cents, service_charge_cents, tax_amount_cents, note, branch_id)
-       VALUES (?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, 'dine_in', 'new', 'unpaid', ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderNo,
         primaryId,
+        actor.userId,
         actor.fullName || null,
         Math.round(orders.reduce((sum, order) => sum + order.discount_amount_cents, 0)),
         Math.round(orders.reduce((sum, order) => sum + order.service_charge_cents, 0)),
@@ -726,10 +837,17 @@ function assertEditableOrder(order: OrderRow | undefined): OrderRow {
   return active
 }
 
-function parseLineInput(value: unknown): { name: string; unitPrice: number; quantity: number; modifier: string | null; station: string } {
+function parseLineInput(value: unknown): {
+  name: string
+  unitPriceCents: number
+  quantity: number
+  modifier: string | null
+  station: string
+  productId: number | null
+} {
   const input = objectInput(value, 'Order line')
   const name = text(input.name, 'Item name')
-  const unitPrice = money(input.unitPrice, 'Unit price')
+  const unitPriceCents = centsFromRupees(input.unitPrice, 'Unit price')
   const quantity = integer(input.quantity, 'Quantity')
   if (quantity < 1 || quantity > 99) {
     throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
@@ -742,7 +860,14 @@ function parseLineInput(value: unknown): { name: string; unitPrice: number; quan
       'Station must be 1-40 letters, digits, dashes or underscores.',
     )
   }
-  return { name, unitPrice, quantity, modifier, station: stationRaw.toLowerCase() }
+  return {
+    name,
+    unitPriceCents,
+    quantity,
+    modifier,
+    station: stationRaw.toLowerCase(),
+    productId: resolveProductId(input.productId ?? input.productUid),
+  }
 }
 
 export function addOrderLine(token: unknown, orderIdValue: unknown, value: unknown): TableOrderRecord {
@@ -758,11 +883,12 @@ export function addOrderLine(token: unknown, orderIdValue: unknown, value: unkno
     )
     const sortOrder = (maxSort?.maxSort ?? -1) + 1
     sqliteAdapter.execute(
-      `INSERT INTO order_lines (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, station)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
-      [orderId, line.name, toCents(line.unitPrice), line.quantity, line.modifier, sortOrder, line.station],
+      `INSERT INTO order_lines (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, station, product_id)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+      [orderId, line.name, line.unitPriceCents, line.quantity, line.modifier, sortOrder, line.station, line.productId],
     )
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (paymentTotalsCents(orderId).paidCents > 0) syncOrderPaymentState(orderId)
     if (order.table_id !== null) {
       const table = getTableRow(order.table_id)!
       recordTableActivity(
@@ -824,6 +950,7 @@ export function updateOrderLine(
       [name, quantity, modifier, lineId, orderId],
     )
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (paymentTotalsCents(orderId).paidCents > 0) syncOrderPaymentState(orderId)
     if (order.table_id !== null) {
       const table = getTableRow(order.table_id)!
       recordTableActivity(
@@ -869,8 +996,17 @@ export function removeOrderLine(
     if ((count?.count ?? 0) <= 1) {
       throw new AppError('VALIDATION_ERROR', 'An order must keep at least one item. Remove the order instead.')
     }
+    if (existing.kitchen_status === 'sent') {
+      restoreDeductedLines(
+        orderId,
+        new Map([[lineId, existing.kitchen_status]]),
+        actor as ActorContext,
+        'Sent line removed before preparation',
+      )
+    }
     sqliteAdapter.execute('DELETE FROM order_lines WHERE id = ? AND order_id = ?', [lineId, orderId])
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (paymentTotalsCents(orderId).paidCents > 0) syncOrderPaymentState(orderId)
     if (order.table_id !== null) {
       const table = getTableRow(order.table_id)!
       recordTableActivity(
@@ -891,16 +1027,21 @@ export function removeOrderLine(
  * Sends only lines that were never sent, so sending again after adding items
  * creates no duplicate kitchen tickets.
  */
-export function sendOrderToKitchen(token: unknown, orderIdValue: unknown): TableOrderRecord {
+export function sendOrderToKitchen(
+  token: unknown,
+  orderIdValue: unknown,
+  overrideValue?: unknown,
+): TableOrderRecord {
   const actor = requireTablesActor(token, 'tables.operate')
   const orderId = integer(orderIdValue, 'Order id')
   return sqliteAdapter.transaction(() => {
     const order = assertEditableOrder(getRawOrder(orderId))
     if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
-    const unsent = sqliteAdapter.queryOne<{ count: number }>(
-      `SELECT COUNT(*) AS count FROM order_lines WHERE order_id = ? AND kitchen_status = 'new'`,
+    const unsentLines = sqliteAdapter.query<{ id: number; product_id: number | null; quantity: number }>(
+      `SELECT id, product_id, quantity FROM order_lines WHERE order_id = ? AND kitchen_status = 'new' ORDER BY id ASC`,
       [orderId],
-    )!.count
+    )
+    const unsent = unsentLines.length
     if (unsent === 0) {
       throw new AppError('VALIDATION_ERROR', 'There are no new items to send. Add items first.')
     }
@@ -909,6 +1050,13 @@ export function sendOrderToKitchen(token: unknown, orderIdValue: unknown): Table
           SET kitchen_status = 'sent', sent_at = datetime('now')
         WHERE order_id = ? AND kitchen_status = 'new'`,
       [orderId],
+    )
+    deductKitchenLines(
+      orderId,
+      unsentLines.map((line) => ({ id: line.id, productId: line.product_id, quantity: line.quantity })),
+      actor as ActorContext,
+      order.branch_id,
+      overrideValue,
     )
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
     if (order.table_id !== null) {
@@ -1045,12 +1193,21 @@ export function cancelOrderLine(
     if (remaining === 0) {
       throw new AppError('VALIDATION_ERROR', 'An order must keep at least one item. Cancel the order instead.')
     }
+    if (existing.kitchen_status === 'sent') {
+      restoreDeductedLines(
+        orderId,
+        new Map([[lineId, existing.kitchen_status]]),
+        actor as ActorContext,
+        `Cancelled before preparation: ${reason}`,
+      )
+    }
 
     sqliteAdapter.execute(
       `UPDATE order_lines SET kitchen_status = 'cancelled', cancel_reason = ? WHERE id = ? AND order_id = ?`,
       [reason, lineId, orderId],
     )
     sqliteAdapter.execute(`UPDATE table_orders SET updated_at = datetime('now') WHERE id = ?`, [orderId])
+    if (paymentTotalsCents(orderId).paidCents > 0) syncOrderPaymentState(orderId)
     if (order.table_id !== null) {
       const table = getTableRow(order.table_id)!
       recordTableActivity(
@@ -1096,7 +1253,7 @@ export function sendPosOrderToKitchen(token: unknown, inputValue: unknown): Tabl
     if (quantity < 1 || quantity > 99) {
       throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
     }
-    const unitPrice = money(line.unitPrice, 'Unit price')
+    const unitPriceCents = centsFromRupees(line.unitPrice, 'Unit price')
     const modifier = text(line.modifier, 'Modifier', false) || null
     const station = (text(line.station, 'Station', false) || 'kitchen').toLowerCase()
     if (!/^[a-z0-9_-]{1,40}$/.test(station)) {
@@ -1105,34 +1262,55 @@ export function sendPosOrderToKitchen(token: unknown, inputValue: unknown): Tabl
         'Station must be 1-40 letters, digits, dashes or underscores.',
       )
     }
-    return { name, quantity, unitPrice, modifier, station }
+    return {
+      name,
+      quantity,
+      unitPriceCents,
+      modifier,
+      station,
+      productId: resolveProductId(line.productId ?? line.productUid),
+    }
   })
 
   return sqliteAdapter.transaction(() => {
     const orderNo = nextOrderNo()
+    const branchId = resolveWriteBranchId(actor)
     const created = sqliteAdapter.execute(
       `INSERT INTO table_orders
-         (order_no, table_id, order_type, status, payment_status, cashier_name, note, is_kitchen_ticket, branch_id)
-       VALUES (?, NULL, ?, 'new', 'unpaid', ?, ?, 1, ?)`,
-      [orderNo, orderType, actor.fullName || null, note, resolveWriteBranchId(actor)],
+         (order_no, table_id, order_type, status, payment_status, cashier_user_id, cashier_name,
+          note, is_kitchen_ticket, branch_id)
+       VALUES (?, NULL, ?, 'new', 'unpaid', ?, ?, ?, 1, ?)`,
+      [orderNo, orderType, actor.userId, actor.fullName || null, note, branchId],
     )
-    const orderId = created.lastInsertRowid
+    const orderId = Number(created.lastInsertRowid)
     const placeholders = lines
-      .map(() => "(?, ?, ?, ?, ?, NULL, ?, 'sent', datetime('now'), ?)")
+      .map(() => "(?, ?, ?, ?, ?, NULL, ?, 'sent', datetime('now'), ?, ?)")
       .join(', ')
     sqliteAdapter.execute(
       `INSERT INTO order_lines
-         (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, kitchen_status, sent_at, station)
+         (order_id, name, unit_price_cents, quantity, modifier, image_ref, sort_order, kitchen_status, sent_at, station, product_id)
        VALUES ${placeholders}`,
       lines.flatMap((line, index) => [
         orderId,
         line.name,
-        toCents(line.unitPrice),
+        line.unitPriceCents,
         line.quantity,
         line.modifier,
         index,
         line.station,
+        line.productId,
       ]),
+    )
+    const inserted = sqliteAdapter.query<{ id: number; product_id: number | null; quantity: number }>(
+      `SELECT id, product_id, quantity FROM order_lines WHERE order_id = ? ORDER BY id ASC`,
+      [orderId],
+    )
+    deductKitchenLines(
+      orderId,
+      inserted.map((line) => ({ id: line.id, productId: line.product_id, quantity: line.quantity })),
+      actor as ActorContext,
+      branchId,
+      input.stockOverride,
     )
     recordAudit({
       userId: actor.userId,
@@ -1194,9 +1372,296 @@ export function requestOrderBill(token: unknown, orderIdValue: unknown): TableOr
   })
 }
 
+const TABLE_PAYMENT_METHODS = ['cash', 'card', 'lanka-qr'] as const
+const MAX_TABLE_PAYMENTS = 10
+const PAYMENT_IDEMPOTENCY_KEY_MAX = 200
+const PAYMENT_IDEMPOTENCY_CONFLICT =
+  'This payment was already submitted with different details. Please start a new payment.'
+
+interface ParsedOrderPayment {
+  paymentMethod: string
+  /** Null only for a single payment whose amount defaults to the balance due. */
+  amountCents: number | null
+  paymentReference: string | null
+}
+
+function parsePaymentReference(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed ? trimmed.slice(0, 200) : null
+}
+
+function parseOrderPaymentInput(value: unknown): {
+  payments: ParsedOrderPayment[]
+  allowRemainingAmount: boolean
+  idempotencyKey: string | null
+} {
+  const input = objectInput(value, 'Payment')
+  let key: string | null = null
+  if (input.idempotencyKey !== undefined && input.idempotencyKey !== null) {
+    if (typeof input.idempotencyKey !== 'string') {
+      throw new AppError('VALIDATION_ERROR', 'Idempotency key must be text.')
+    }
+    key = input.idempotencyKey.trim()
+    if (key.length === 0 || key.length > PAYMENT_IDEMPOTENCY_KEY_MAX) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Idempotency key must be 1-${PAYMENT_IDEMPOTENCY_KEY_MAX} characters.`,
+      )
+    }
+  }
+
+  if (input.payments !== undefined && input.payments !== null) {
+    if (!Array.isArray(input.payments) || input.payments.length === 0) {
+      throw new AppError('VALIDATION_ERROR', 'Payments must be a non-empty list.')
+    }
+    if (input.payments.length > MAX_TABLE_PAYMENTS) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `An order can have at most ${MAX_TABLE_PAYMENTS} payment entries at once.`,
+      )
+    }
+    const payments = input.payments.map((raw) => {
+      const entry = objectInput(raw, 'Payment entry')
+      const method = text(entry.paymentMethod, 'Payment method')
+      if (!(TABLE_PAYMENT_METHODS as readonly string[]).includes(method)) {
+        throw new AppError('VALIDATION_ERROR', 'Unsupported payment method.')
+      }
+      const cents = centsFromRupees(entry.amount, 'Payment amount')
+      if (cents <= 0) {
+        throw new AppError('VALIDATION_ERROR', 'Each payment amount must be greater than zero.')
+      }
+      return {
+        paymentMethod: method,
+        amountCents: cents,
+        paymentReference: parsePaymentReference(entry.paymentReference),
+      }
+    })
+    return { payments, allowRemainingAmount: false, idempotencyKey: key }
+  }
+
+  const method = text(input.paymentMethod, 'Payment method')
+  if (!(TABLE_PAYMENT_METHODS as readonly string[]).includes(method)) {
+    throw new AppError('VALIDATION_ERROR', 'Unsupported payment method.')
+  }
+  const missingAmount =
+    input.amount === undefined || input.amount === null || input.amount === ''
+  let amountCents: number | null = null
+  if (!missingAmount) {
+    amountCents = centsFromRupees(input.amount, 'Payment amount')
+    if (amountCents <= 0) {
+      throw new AppError('VALIDATION_ERROR', 'Payment amount must be greater than zero.')
+    }
+  }
+  return {
+    payments: [
+      {
+        paymentMethod: method,
+        amountCents,
+        paymentReference: parsePaymentReference(input.paymentReference),
+      },
+    ],
+    allowRemainingAmount: missingAmount,
+    idempotencyKey: key,
+  }
+}
+
+function tablePaymentFingerprint(
+  actor: ActorContext,
+  orderId: number,
+  payments: ParsedOrderPayment[],
+): string {
+  const canonical = {
+    actorUserId: actor.userId,
+    orderId,
+    payments: payments.map((payment) => ({
+      paymentMethod: payment.paymentMethod,
+      amountCents: payment.amountCents,
+      paymentReference: payment.paymentReference,
+    })),
+  }
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex')
+}
+
+/**
+ * Capture one or more payments against a table order.
+ *
+ * Payments are append-only rows in `table_order_payments`; partial payments are
+ * allowed and the order's `payment_status` moves unpaid -> partial -> paid.
+ * Cash components require the cashier's open shift and enter that shift's
+ * drawer ledger; card / LankaQR components never touch the drawer. The order
+ * status is untouched so kitchen/service workflows keep running.
+ */
+export function recordOrderPayment(
+  token: unknown,
+  orderIdValue: unknown,
+  value: unknown,
+): TableOrderRecord {
+  const actor = requireTablesActor(token, 'payments.take')
+  const orderId = integer(orderIdValue, 'Order id')
+  const parsed = parseOrderPaymentInput(value)
+  const fingerprint = tablePaymentFingerprint(actor, orderId, parsed.payments)
+
+  return sqliteAdapter.transaction(() => {
+    const order = getRawOrder(orderId)
+    if (!order) throw new AppError('NOT_FOUND', 'Order was not found.')
+    assertBranchAccess(actor, order.branch_id)
+
+    if (parsed.idempotencyKey !== null) {
+      const existing = sqliteAdapter.queryOne<{
+        order_id: number
+        idempotency_request_hash: string | null
+      }>(
+        `SELECT order_id, idempotency_request_hash FROM table_order_payments
+          WHERE idempotency_key = ?`,
+        [parsed.idempotencyKey],
+      )
+      if (existing) {
+        if (
+          existing.order_id !== orderId ||
+          existing.idempotency_request_hash !== fingerprint
+        ) {
+          throw new AppError('IDEMPOTENCY_CONFLICT', PAYMENT_IDEMPOTENCY_CONFLICT)
+        }
+        return getOrderRecord(orderId)!
+      }
+    }
+
+    if (['cancelled', 'merged', 'refunded'].includes(order.status)) {
+      throw new AppError('VALIDATION_ERROR', 'Payments cannot be recorded on this order.')
+    }
+    const totalCents = orderTotalCents(orderId)
+    if (totalCents <= 0) {
+      throw new AppError('VALIDATION_ERROR', 'This order has no chargeable total.')
+    }
+    const before = paymentTotalsCents(orderId)
+    const remaining = totalCents - before.paidCents
+    if (remaining <= 0) {
+      throw new AppError('VALIDATION_ERROR', 'This order is already paid in full.')
+    }
+
+    const resolvedPayments = parsed.payments.map((payment) => {
+      if (payment.amountCents === null) {
+        if (!parsed.allowRemainingAmount || parsed.payments.length !== 1) {
+          throw new AppError('VALIDATION_ERROR', 'Payment amount is required.')
+        }
+        return { ...payment, amountCents: remaining }
+      }
+      return payment as { paymentMethod: string; amountCents: number; paymentReference: string | null }
+    })
+    const sumCents = resolvedPayments.reduce((sum, payment) => sum + payment.amountCents, 0)
+    if (sumCents > remaining) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `Payment cannot exceed the remaining balance of ${(remaining / 100).toFixed(2)}.`,
+      )
+    }
+    const cashCents = resolvedPayments
+      .filter((payment) => payment.paymentMethod === 'cash')
+      .reduce((sum, payment) => sum + payment.amountCents, 0)
+    const activeShift = findOpenShiftForCashier(actor.userId, order.branch_id)
+    if (cashCents > 0 && !activeShift) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        'Open a cashier shift before taking a cash payment.',
+      )
+    }
+    const cashierName = actor.fullName || null
+
+    let firstPaymentId: number | null = null
+    for (const [index, payment] of resolvedPayments.entries()) {
+      const isFirst = index === 0
+      const inserted = sqliteAdapter.execute(
+        `INSERT INTO table_order_payments
+          (order_id, payment_method, amount_cents, payment_reference, shift_id,
+           cashier_user_id, cashier_name, idempotency_key, idempotency_request_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+        [
+          orderId,
+          payment.paymentMethod,
+          payment.amountCents,
+          payment.paymentReference,
+          payment.paymentMethod === 'cash' ? activeShift?.id ?? null : null,
+          actor.userId,
+          cashierName,
+          isFirst ? parsed.idempotencyKey : null,
+          isFirst ? fingerprint : null,
+        ],
+      )
+      const paymentId = Number(inserted.lastInsertRowid)
+      if (isFirst) firstPaymentId = paymentId
+      if (payment.paymentMethod === 'cash') {
+        appendShiftCashMovement({
+          shiftId: activeShift!.id,
+          movementType: 'sale_deposit',
+          amountCents: payment.amountCents,
+          sourceType: 'table_order_payment',
+          sourceId: String(paymentId),
+          reason: `Table order ${order.order_no} payment`,
+          createdBy: actor.userId,
+        })
+      }
+    }
+
+    const after = paymentTotalsCents(orderId)
+    const status = statusForAmounts(after.paidCents, totalCents)
+    const methods = [...before.distinctMethods]
+    for (const payment of resolvedPayments) {
+      if (!methods.includes(payment.paymentMethod)) methods.push(payment.paymentMethod)
+    }
+    methods.sort()
+    sqliteAdapter.execute(
+      `UPDATE table_orders
+          SET payment_status = ?, payment_method = ?, updated_at = datetime('now')
+        WHERE id = ?`,
+      [status, derivedPaymentMethod(methods), orderId],
+    )
+
+    recordAudit({
+      userId: actor.userId,
+      branchId: order.branch_id,
+      action: 'tables.order.payment_recorded',
+      module: 'tables',
+      recordRef: `order:${orderId}`,
+      before: {
+        paymentStatus: order.payment_status,
+        paymentMethod: order.payment_method,
+        paidCents: before.paidCents,
+      },
+      after: {
+        orderNo: order.order_no,
+        paymentStatus: status,
+        paidCents: after.paidCents,
+        totalCents,
+        payments: resolvedPayments.map((payment) => ({
+          paymentMethod: payment.paymentMethod,
+          amountCents: payment.amountCents,
+          paymentReference: payment.paymentReference,
+        })),
+        shiftId: cashCents > 0 ? activeShift!.id : null,
+        idempotencyKey: parsed.idempotencyKey,
+        firstPaymentId,
+      },
+    })
+    return getOrderRecord(orderId)!
+  })
+}
+
 export function settleOrder(token: unknown, orderIdValue: unknown): TableOrderRecord {
-  // Explicit settle action: completes the order as paid and releases the table to cleaning.
-  return advanceOrderStatus(token, orderIdValue, 'completed')
+  // Settling completes the order only after the bill has been paid in full.
+  // Check the payment permission before any lookup so unauthorized callers
+  // do not learn whether an order exists.
+  requireTablesActor(token, 'payments.take')
+  const orderId = integer(orderIdValue, 'Order id')
+  const order = getRawOrder(orderId)
+  if (!order) throw new AppError('NOT_FOUND', 'Order was not found.')
+  if (order.payment_status !== 'paid') {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'Record full payment for this order before settling it.',
+    )
+  }
+  return advanceOrderStatus(token, orderId, 'completed')
 }
 
 export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: unknown) {
@@ -1209,10 +1674,18 @@ export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: un
     if (order.is_split === 1) {
       throw new AppError('VALIDATION_ERROR', 'This order has already been split.')
     }
-    const orderRecord = getOrderRecord(orderId)!
-    const subtotal = round2(orderRecord.lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0))
-    const orderTotal = round2(subtotal + orderRecord.serviceCharge + orderRecord.taxAmount - orderRecord.discountAmount)
-    const orderTotalCents = toCents(orderTotal)
+    // Read lines as integer cents directly from the DB to avoid rupee<->cent
+    // conversion drift. Order-level charges are read from the row as _cents.
+    const lineRows = sqliteAdapter.query<LineRow>(
+      'SELECT * FROM order_lines WHERE order_id = ? ORDER BY sort_order, id',
+      [orderId],
+    )
+    const subtotalCents = lineRows.reduce(
+      (sum, line) => sum + line.unit_price_cents * line.quantity,
+      0,
+    )
+    const orderTotalCents =
+      subtotalCents + order.service_charge_cents + order.tax_amount_cents - order.discount_amount_cents
     if (orderTotalCents <= 0) {
       throw new AppError('VALIDATION_ERROR', 'Split bills must include chargeable items.')
     }
@@ -1235,12 +1708,12 @@ export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: un
         createSplit(`SP-${order.id}-${index + 1}`, label, amountCents)
       })
     } else if (!Array.isArray(input) && input.mode === 'custom') {
-      const amountCents = input.splits.map((splt) => toCents(splt.amount))
+      const amountCents = input.splits.map((splt) => centsFromRupees(splt.amount, 'Split amount'))
       const sum = amountCents.reduce((total, value) => total + value, 0)
       if (sum !== orderTotalCents) {
         throw new AppError(
           'VALIDATION_ERROR',
-          `Custom split amounts must equal the order total (${orderTotal.toFixed(2)}).`,
+          'Custom split amounts must equal the order total.',
         )
       }
       input.splits.forEach((splt, index) => {
@@ -1252,13 +1725,9 @@ export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: un
       })
     } else {
       const splits = input as SplitInput[]
-      const lineRows = sqliteAdapter.query<LineRow>(
-        'SELECT * FROM order_lines WHERE order_id = ? ORDER BY sort_order, id',
-        [orderId],
-      )
       const lineMap = new Map(lineRows.map((line) => [line.id, line]))
       const allocated = new Map<number, number>()
-      let splitSubtotal = 0
+      let splitSubtotalCents = 0
 
       for (const split of splits) {
         for (const allocation of split.lines) {
@@ -1268,7 +1737,7 @@ export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: un
             throw new AppError('VALIDATION_ERROR', `Invalid quantity for ${line.name}.`)
           }
           allocated.set(allocation.lineId, (allocated.get(allocation.lineId) ?? 0) + allocation.quantity)
-          splitSubtotal += toRupees(line.unit_price_cents) * allocation.quantity
+          splitSubtotalCents += line.unit_price_cents * allocation.quantity
         }
       }
       for (const line of lineRows) {
@@ -1276,35 +1745,58 @@ export function splitBill(token: unknown, orderIdValue: unknown, splitsValue: un
           throw new AppError('VALIDATION_ERROR', `Split quantity exceeds the ordered quantity of ${line.name}.`)
         }
       }
-      if (splitSubtotal <= 0) {
+      if (splitSubtotalCents <= 0) {
         throw new AppError('VALIDATION_ERROR', 'Split bills must include chargeable items.')
       }
 
-      const extraTotal = round2(
-        orderRecord.serviceCharge + orderRecord.taxAmount - orderRecord.discountAmount,
-      )
+      // Allocate service charge / tax / discount proportionally using integer
+      // arithmetic. Each split's share = round(splitSubtotal * extraTotal /
+      // totalSubtotal). The last split absorbs any rounding remainder so the
+      // allocated extras always sum exactly to extraTotalCents.
+      const extraTotalCents = order.service_charge_cents + order.tax_amount_cents - order.discount_amount_cents
+      let allocatedExtraCents = 0
       splits.forEach((split, index) => {
-        const splitLines = split.lines.map((allocation) => lineMap.get(allocation.lineId)!)
-        const subtotal = round2(
-          split.lines.reduce(
-            (sum, allocation) => sum + toRupees(lineMap.get(allocation.lineId)!.unit_price_cents) * allocation.quantity,
-            0,
-          ),
+        const subtotalCents = split.lines.reduce(
+          (sum, allocation) => sum + lineMap.get(allocation.lineId)!.unit_price_cents * allocation.quantity,
+          0,
         )
-        const share = splitSubtotal > 0 ? subtotal / splitSubtotal : 0
-        const extras = round2(extraTotal * share)
+        const isLast = index === splits.length - 1
+        let shareCents: number
+        if (isLast) {
+          shareCents = extraTotalCents - allocatedExtraCents
+        } else if (splitSubtotalCents > 0) {
+          shareCents = Math.round((subtotalCents * extraTotalCents) / splitSubtotalCents)
+          allocatedExtraCents += shareCents
+        } else {
+          shareCents = 0
+        }
         const splitNo = `SP-${order.id}-${index + 1}`
-        const splitId = createSplit(splitNo, split.customerLabel, toCents(round2(subtotal + extras)))
+        const splitTotalCents = subtotalCents + shareCents
+        const splitId = createSplit(splitNo, split.customerLabel, splitTotalCents)
         split.lines.forEach((allocation, lineIndex) => {
-          const line = splitLines[lineIndex]
+          const line = lineMap.get(allocation.lineId)!
+          const lineTotalCents = line.unit_price_cents * allocation.quantity
+          // Allocate the split's extra proportionally across its lines. The last
+          // line in the split absorbs the rounding remainder.
+          const isLastLine = lineIndex === split.lines.length - 1
+          let lineShareCents = 0
+          if (shareCents !== 0 && subtotalCents > 0) {
+            if (isLastLine) {
+              // Compute what previous lines in this split already took
+              let priorLineShare = 0
+              for (let li = 0; li < lineIndex; li++) {
+                const prevLine = lineMap.get(split.lines[li].lineId)!
+                const prevLineTotalCents = prevLine.unit_price_cents * split.lines[li].quantity
+                priorLineShare += Math.round((prevLineTotalCents * shareCents) / subtotalCents)
+              }
+              lineShareCents = shareCents - priorLineShare
+            } else {
+              lineShareCents = Math.round((lineTotalCents * shareCents) / subtotalCents)
+            }
+          }
           sqliteAdapter.execute(
             `INSERT INTO bill_split_lines (split_id, order_line_id, quantity, amount_cents) VALUES (?, ?, ?, ?)`,
-            [
-              splitId,
-              allocation.lineId,
-              allocation.quantity,
-              toCents(round2(toRupees(line.unit_price_cents) * allocation.quantity)),
-            ],
+            [splitId, allocation.lineId, allocation.quantity, lineTotalCents + lineShareCents],
           )
         })
       })

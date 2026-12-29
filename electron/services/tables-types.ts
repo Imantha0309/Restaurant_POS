@@ -104,12 +104,24 @@ export interface OrderLineRecord {
   modifier: string | null
   imageRef: string | null
   sortOrder: number
+  productId: number | null
   kitchenStatus: KitchenLineStatus
   sentAt: string | null
   readyAt: string | null
   servedAt: string | null
   cancelReason: string | null
   station: string
+}
+
+export interface TableOrderPaymentRecord {
+  id: number
+  paymentMethod: string
+  amount: number
+  paymentReference: string | null
+  shiftId: number | null
+  cashierUserId: number | null
+  cashierName: string | null
+  createdAt: string
 }
 
 export interface TableOrderRecord {
@@ -124,6 +136,7 @@ export interface TableOrderRecord {
   status: OrderStatus
   paymentStatus: string
   paymentMethod: string | null
+  cashierUserId: number | null
   cashierName: string | null
   discountAmount: number
   serviceCharge: number
@@ -137,6 +150,7 @@ export interface TableOrderRecord {
   billRequestedAt: string | null
   completedAt: string | null
   lines: OrderLineRecord[]
+  payments: TableOrderPaymentRecord[]
 }
 
 export interface TableActivityRecord {

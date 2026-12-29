@@ -13,6 +13,7 @@ import type {
   ReservationRecord,
   TableActivityRecord,
   TableMergeRecord,
+  TableOrderPaymentRecord,
   TableOrderRecord,
   TableShape,
   TableStaffRecord,
@@ -92,6 +93,7 @@ interface OrderLineRow {
   modifier: string | null
   image_ref: string | null
   sort_order: number
+  product_id: number | null
   kitchen_status: string
   sent_at: string | null
   ready_at: string | null
@@ -112,6 +114,7 @@ interface OrderRow {
   status: TableOrderRecord['status']
   payment_status: string
   payment_method: string | null
+  cashier_user_id: number | null
   cashier_name: string | null
   discount_amount_cents: number
   service_charge_cents: number
@@ -135,6 +138,18 @@ interface ActivityRow {
   from_status: string | null
   to_status: string | null
   detail_json: string | null
+  created_at: string
+}
+
+interface OrderPaymentRow {
+  id: number
+  order_id: number
+  payment_method: string
+  amount_cents: number
+  payment_reference: string | null
+  shift_id: number | null
+  cashier_user_id: number | null
+  cashier_name: string | null
   created_at: string
 }
 
@@ -413,6 +428,7 @@ function toOrderLine(row: OrderLineRow): OrderLineRecord {
     modifier: row.modifier,
     imageRef: row.image_ref,
     sortOrder: row.sort_order,
+    productId: row.product_id ?? null,
     kitchenStatus: (row.kitchen_status ?? 'new') as OrderLineRecord['kitchenStatus'],
     sentAt: row.sent_at,
     readyAt: row.ready_at,
@@ -422,7 +438,24 @@ function toOrderLine(row: OrderLineRow): OrderLineRecord {
   }
 }
 
-function toOrder(row: OrderRow, lines: OrderLineRecord[]): TableOrderRecord {
+function toOrderPayment(row: OrderPaymentRow): TableOrderPaymentRecord {
+  return {
+    id: row.id,
+    paymentMethod: row.payment_method,
+    amount: toRupees(row.amount_cents),
+    paymentReference: row.payment_reference,
+    shiftId: row.shift_id,
+    cashierUserId: row.cashier_user_id,
+    cashierName: row.cashier_name,
+    createdAt: row.created_at,
+  }
+}
+
+function toOrder(
+  row: OrderRow,
+  lines: OrderLineRecord[],
+  payments: TableOrderPaymentRecord[] = [],
+): TableOrderRecord {
   return {
     id: row.id,
     orderNo: row.order_no,
@@ -435,6 +468,7 @@ function toOrder(row: OrderRow, lines: OrderLineRecord[]): TableOrderRecord {
     status: row.status,
     paymentStatus: row.payment_status,
     paymentMethod: row.payment_method,
+    cashierUserId: row.cashier_user_id ?? null,
     cashierName: row.cashier_name,
     discountAmount: toRupees(row.discount_amount_cents),
     serviceCharge: toRupees(row.service_charge_cents),
@@ -448,6 +482,7 @@ function toOrder(row: OrderRow, lines: OrderLineRecord[]): TableOrderRecord {
     billRequestedAt: row.bill_requested_at ?? null,
     completedAt: row.completed_at,
     lines,
+    payments,
   }
 }
 
@@ -590,7 +625,23 @@ function readOrders(where: string, params: unknown[]): TableOrderRecord[] {
     current.push(line)
     linesByOrder.set(line.orderId, current)
   }
-  return rows.map((row) => toOrder(row, linesByOrder.get(row.id) ?? []))
+  const paymentRows = sqliteAdapter.query<OrderPaymentRow>(
+    `SELECT id, order_id, payment_method, amount_cents, payment_reference,
+            shift_id, cashier_user_id, cashier_name, created_at
+       FROM table_order_payments
+      WHERE order_id IN (SELECT value FROM json_each(?))
+      ORDER BY order_id, id`,
+    [JSON.stringify(rows.map((row) => row.id))],
+  )
+  const paymentsByOrder = new Map<number, TableOrderPaymentRecord[]>()
+  for (const row of paymentRows) {
+    const current = paymentsByOrder.get(row.order_id) ?? []
+    current.push(toOrderPayment(row))
+    paymentsByOrder.set(row.order_id, current)
+  }
+  return rows.map((row) =>
+    toOrder(row, linesByOrder.get(row.id) ?? [], paymentsByOrder.get(row.id) ?? []),
+  )
 }
 
 export function readOrder(orderId: number, branchIds: number[] | null = null): TableOrderRecord | undefined {
