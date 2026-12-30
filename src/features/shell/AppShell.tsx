@@ -346,6 +346,8 @@ export function AppShell({ auth }: { auth: AuthState }) {
           syncBusy={sync.busy}
           multiBranchEnabled={effectiveIsEnabled('multi_branch')}
           onLogout={() => {
+            // Hold any unfinished order before the session is cleared.
+            beforeSignOut.current?.()
             routerNavigate('/', { replace: true })
             void logout()
           }}

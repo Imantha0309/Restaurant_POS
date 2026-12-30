@@ -30,6 +30,13 @@ import { FILTER_CHIPS } from './data/sampleData'
 import { filterProducts } from './filterProducts'
 import { archiveBill, findArchivedBill } from './bill-archive'
 import {
+  ACTIVE_ORDER_VERSION,
+  clearActiveOrderFor,
+  readActiveOrderFor,
+  writeActiveOrder,
+  type ActiveOrderDraft,
+} from './active-order'
+import {
   newSaleIdempotencyKey,
   readPendingCheckout,
   writePendingCheckout,
@@ -82,8 +89,16 @@ function createHeldLabel(orderType: string, count: number) {
 
 export function POSPage({ token = null, settings = {}, devices, cashierName = '', registerBeforeSignOut }: POSPageProps) {
   const billing = useMemo(() => ratesFromSettings(settings), [settings])
-  const order = usePosOrder(billing)
-  const ui = usePosUi()
+  const terminalId = settingString(settings, 'terminal.id', 'TERM-01')
+  const [restoredDraft] = useState<ActiveOrderDraft | null>(() =>
+    readActiveOrderFor({ terminalId, cashierName }),
+  )
+  const order = usePosOrder(billing, restoredDraft?.lines)
+  const ui = usePosUi(
+    restoredDraft
+      ? { orderType: restoredDraft.orderType, paymentMethod: restoredDraft.paymentMethod }
+      : undefined,
+  )
   const { products, categories: menuCategories } = useProductCatalog(token)
   const categoryOptions = useMemo(
     () => [
@@ -117,7 +132,9 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
   const [heldOrders, setHeldOrders] = useState<HeldOrder[]>(readHeldOrders)
   const [choosingProduct, setChoosingProduct] = useState<Product | null>(null)
   const [voiceOrderOpen, setVoiceOrderOpen] = useState(false)
-  const [sentLineIds, setSentLineIds] = useState<Set<string>>(() => new Set())
+  const [sentLineIds, setSentLineIds] = useState<Set<string>>(
+    () => new Set(restoredDraft?.sentLineIds ?? []),
+  )
   const [recallOpen, setRecallOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [pendingRecovery, setPendingRecovery] = useState<PendingCheckout | null>(() => readPendingCheckout())
@@ -128,8 +145,9 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
   const [printIsReprint, setPrintIsReprint] = useState(false)
   const [scanOpen, setScanOpen] = useState(false)
   const [qrScanOpen, setQrScanOpen] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const terminalId = settingString(settings, 'terminal.id', 'TERM-01')
+  const [notice, setNotice] = useState<string | null>(() =>
+    restoredDraft ? 'Restored saved order.' : null,
+  )
   const restaurantName = settingString(settings, 'restaurant.name', 'LankaServe RMS')
   const branchName = settingString(settings, 'branch.name', 'Main Branch')
   const thankYouMessage = settingString(settings, 'printer.receiptFooter', 'Thank you! Please come again.')
@@ -138,6 +156,23 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
   useEffect(() => {
     writeHeldOrders(heldOrders)
   }, [heldOrders])
+
+  useEffect(() => {
+    if (order.lines.length === 0) {
+      clearActiveOrderFor({ terminalId, cashierName })
+      return
+    }
+    writeActiveOrder({
+      version: ACTIVE_ORDER_VERSION,
+      terminalId,
+      cashierName,
+      orderType: ui.orderType,
+      paymentMethod: ui.paymentMethod,
+      lines: order.lines,
+      sentLineIds: [...sentLineIds],
+      updatedAt: new Date().toISOString(),
+    })
+  }, [cashierName, order.lines, sentLineIds, terminalId, ui.orderType, ui.paymentMethod])
 
   useEffect(() => {
     if (!notice) return
@@ -274,6 +309,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
       createdBy: cashierName || 'Unknown',
     }
     setHeldOrders((current) => [entry, ...current])
+    writeActiveOrder(null)
     order.clearOrder()
     setSentLineIds(new Set())
     setNotice(source === 'save' ? 'Order saved to held tickets.' : 'Order moved to held tickets.')
@@ -318,6 +354,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     }
     const ok = window.confirm('Void the current order? This will clear all items.')
     if (!ok) return
+    writeActiveOrder(null)
     order.clearOrder()
     setSentLineIds(new Set())
     setNotice('Current order voided.')
@@ -327,6 +364,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     if (order.lines.length === 0) return
     const ok = window.confirm('Clear all items from the current order?')
     if (!ok) return
+    writeActiveOrder(null)
     order.clearOrder()
     setSentLineIds(new Set())
     setNotice('Order cleared.')
@@ -337,6 +375,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     const sale = unwrap(result)
     checkoutSubmissionRef.current = null
     writePendingCheckout(null)
+    writeActiveOrder(null)
     setPendingRecovery(null)
     setRecoveryError(null)
     archiveBill(sale)

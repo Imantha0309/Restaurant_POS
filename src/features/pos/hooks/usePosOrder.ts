@@ -93,8 +93,16 @@ const DEFAULT_RATES: BillingRates = {
   cashRounding: 'none',
 }
 
-export function usePosOrder(billing?: Partial<BillingRates>) {
-  const [lines, setLines] = useState<OrderLine[]>([])
+function cloneOrderLines(orderLines: OrderLine[]): OrderLine[] {
+  return orderLines.map((line) => ({
+    ...line,
+    modifiers: [...line.modifiers],
+    ...(line.optionChoiceIds ? { optionChoiceIds: [...line.optionChoiceIds] } : {}),
+  }))
+}
+
+export function usePosOrder(billing?: Partial<BillingRates>, initialLines: OrderLine[] = []) {
+  const [lines, setLines] = useState<OrderLine[]>(() => cloneOrderLines(initialLines))
   const config = useMemo<BillingRates>(() => ({ ...DEFAULT_RATES, ...billing }), [billing])
 
   const addProducts = useCallback((inputs: AddProductInput[]) => {
@@ -198,7 +206,7 @@ export function usePosOrder(billing?: Partial<BillingRates>) {
   }, [lines, config])
 
   const replaceLines = useCallback((nextLines: OrderLine[]) => {
-    setLines(nextLines.map((line) => ({ ...line, modifiers: [...line.modifiers] })))
+    setLines(cloneOrderLines(nextLines))
   }, [])
 
   return {
