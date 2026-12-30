@@ -5,6 +5,7 @@ import {
   ChefHat,
   ClipboardCheck,
   ClipboardList,
+  Clock,
   CreditCard,
   LayoutDashboard,
   LayoutGrid,
@@ -18,6 +19,7 @@ import {
   UserRound,
   UsersRound,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -32,6 +34,10 @@ export type AppView =
   | 'staff'
   | 'kitchen'
   | 'reports'
+  | 'sales'
+  | 'payments'
+  | 'shifts'
+  | 'cash'
   | 'settings'
   | 'employees'
   | 'roles'
@@ -68,6 +74,10 @@ export const ROUTE_PATHS = {
   staff: '/staff',
   kitchen: '/kitchen',
   reports: '/reports',
+  sales: '/sales',
+  payments: '/payments',
+  shifts: '/shifts',
+  cash: '/cash',
   settings: '/settings',
   employees: '/employees',
   roles: '/roles',
@@ -285,29 +295,51 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       {
         key: 'sales',
         label: 'Sales & Transactions',
-        path: '/sales',
+        path: ROUTE_PATHS.sales,
         icon: ReceiptText,
         featureKey: 'reports_analytics',
         permission: 'reports.view',
-        view: 'coming-soon',
+        view: 'sales',
         module: 'Sales & Transactions',
-        implemented: false,
+        implemented: true,
       },
       {
         key: 'payments',
         label: 'Payments',
-        path: '/payments',
+        path: ROUTE_PATHS.payments,
         icon: CreditCard,
         featureKey: 'cash_management',
         permission: 'cash.view',
-        view: 'coming-soon',
+        view: 'payments',
         module: 'Payments',
-        implemented: false,
+        implemented: true,
+      },
+      {
+        key: 'shifts',
+        label: 'Shift Management',
+        path: ROUTE_PATHS.shifts,
+        icon: Clock,
+        featureKey: 'cash_management',
+        permission: 'shifts.view',
+        view: 'shifts',
+        module: 'Shift Management',
+        implemented: true,
+      },
+      {
+        key: 'cash',
+        label: 'Cash Management',
+        path: ROUTE_PATHS.cash,
+        icon: Wallet,
+        featureKey: 'cash_management',
+        permission: 'cash.view',
+        view: 'cash',
+        module: 'Cash Management',
+        implemented: true,
       },
       {
         key: 'reports',
         label: 'Reports & Analytics',
-        path: '/reports',
+        path: ROUTE_PATHS.reports,
         icon: BarChart3,
         featureKey: 'reports_analytics',
         permission: 'reports.view',
@@ -441,6 +473,22 @@ export function resolveRoute(pathname: string, search = ''): ResolvedRoute {
     return { view: 'reports', module: null }
   }
 
+  if (pathname === ROUTE_PATHS.sales) {
+    return { view: 'sales', module: null }
+  }
+
+  if (pathname === ROUTE_PATHS.payments) {
+    return { view: 'payments', module: null }
+  }
+
+  if (pathname === ROUTE_PATHS.shifts) {
+    return { view: 'shifts', module: null }
+  }
+
+  if (pathname === ROUTE_PATHS.cash) {
+    return { view: 'cash', module: null }
+  }
+
   if (pathname === ROUTE_PATHS.settings) {
     return { view: 'settings', module: null }
   }
@@ -481,6 +529,14 @@ export function pathForView(view: AppView, module?: string | null): string {
       return ROUTE_PATHS.kitchen
     case 'reports':
       return ROUTE_PATHS.reports
+    case 'sales':
+      return ROUTE_PATHS.sales
+    case 'payments':
+      return ROUTE_PATHS.payments
+    case 'shifts':
+      return ROUTE_PATHS.shifts
+    case 'cash':
+      return ROUTE_PATHS.cash
     case 'settings':
       return ROUTE_PATHS.settings
     case 'products':

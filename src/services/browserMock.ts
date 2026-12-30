@@ -7,9 +7,37 @@
  * the desktop backend.
  */
 
-import type { AvailabilityRecord, AuthIdentity, ElectronApi, InventoryMovementRecord, InventoryUnitConversionRecord, IpcResult, MenuCategory, MenuImageFetchResult, MenuImageSearchResult, MenuProduct, PolicyView, PositionRecord, StaffRecord } from '../types/electron-api'
+import type {
+  AvailabilityRecord,
+  AuthIdentity,
+  BranchPerformance,
+  CashierPerformance,
+  CashMovementRecord,
+  CashShiftRecord,
+  CategoryPerformance,
+  DailySalesTrend,
+  ElectronApi,
+  InventoryMovementRecord,
+  InventoryUnitConversionRecord,
+  IpcResult,
+  MenuCategory,
+  MenuImageFetchResult,
+  MenuImageSearchResult,
+  MenuProduct,
+  PaymentMethodBreakdown,
+  PolicyView,
+  PosSaleRecord,
+  PositionRecord,
+  RefundRecord,
+  SalesReport,
+  SalesReportRow,
+  SalesSummary,
+  ShiftCashSummary,
+  StaffRecord,
+  TopSellingProduct,
+} from '../types/electron-api'
 import { CATEGORIES, PRODUCTS } from '../features/pos/data/sampleData'
-import type { TablesSnapshot } from '../features/tables/types'
+import type { TableOrderRecord, TablesSnapshot } from '../features/tables/types'
 import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 
 // ΓöÇΓöÇ Storage keys ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -17,6 +45,7 @@ const USERS_KEY = 'mock_users'
 const SESSIONS_KEY = 'mock_sessions'
 const CUSTOMERS_KEY = 'mock_customers'
 const DEVICES_KEY = 'mock_devices'
+const FINANCE_KEY = 'mock_finance_state_v1'
 
 // ΓöÇΓöÇ Tiny types ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 interface StoredUser {
@@ -58,21 +87,94 @@ const MOCK_PERMISSION_CATALOG = [
   { key: 'orders', label: 'Order Management', permissions: [
     { key: 'orders.view', description: 'View orders' },
     { key: 'orders.create', description: 'Create customer orders' },
+    { key: 'orders.cancelSent', description: 'Cancel sent order items' },
+  ] },
+  { key: 'delivery_platforms', label: 'Delivery Platforms', permissions: [
+    { key: 'delivery_platforms.view', description: 'View delivery platform connections' },
+    { key: 'delivery_platforms.manage', description: 'Manage delivery platform connections' },
   ] },
   { key: 'kitchen', label: 'Kitchen Management', permissions: [
     { key: 'kitchen.view', description: 'View kitchen tickets' },
     { key: 'kitchen.updateStatus', description: 'Change food preparation status' },
   ] },
+  { key: 'menu', label: 'Menu Management', permissions: [
+    { key: 'menu.view', description: 'View the menu' },
+    { key: 'menu.manage', description: 'Create and edit menu items' },
+    { key: 'menu.markSoldOut', description: 'Mark menu items sold out' },
+  ] },
+  { key: 'categories', label: 'Menu Categories', permissions: [
+    { key: 'categories.view', description: 'View menu categories' },
+    { key: 'categories.manage', description: 'Manage menu categories' },
+  ] },
   { key: 'billing', label: 'Billing Management', permissions: [
     { key: 'pos.access', description: 'Use POS billing' },
     { key: 'billing.print', description: 'Print bills and receipts' },
-  ] },
-  { key: 'payments', label: 'Payment Management', permissions: [
+    { key: 'billing.reopen', description: 'Reopen a completed bill' },
     { key: 'payments.take', description: 'Take payments' },
+    { key: 'refunds.issue', description: 'Issue refunds' },
+    { key: 'refunds.approve', description: 'Approve refunds' },
+    { key: 'discount.apply', description: 'Apply discounts' },
+    { key: 'discount.approve', description: 'Approve discounts' },
   ] },
   { key: 'tables', label: 'Table Management', permissions: [
     { key: 'tables.view', description: 'View tables' },
+    { key: 'tables.manage', description: 'Manage the table layout' },
     { key: 'tables.operate', description: 'Run table service' },
+    { key: 'tables.assign_waiter', description: 'Assign waiters to tables' },
+    { key: 'tables.modify_others', description: 'Modify other waiters orders' },
+    { key: 'reservations.manage', description: 'Manage reservations' },
+  ] },
+  { key: 'customers', label: 'Customer Management', permissions: [
+    { key: 'customers.view', description: 'View customers' },
+    { key: 'customers.manage', description: 'Create and edit customers' },
+  ] },
+  { key: 'inventory', label: 'Inventory', permissions: [
+    { key: 'inventory.view', description: 'View inventory' },
+    { key: 'inventory.manage', description: 'Manage inventory' },
+    { key: 'inventory.override', description: 'Override inventory checks' },
+  ] },
+  { key: 'suppliers', label: 'Supplier Management', permissions: [
+    { key: 'suppliers.view', description: 'View suppliers' },
+    { key: 'suppliers.manage', description: 'Manage suppliers' },
+  ] },
+  { key: 'purchases', label: 'Purchase Management', permissions: [
+    { key: 'purchases.view', description: 'View purchases' },
+    { key: 'purchases.manage', description: 'Manage purchases' },
+  ] },
+  { key: 'expenses', label: 'Expense Management', permissions: [
+    { key: 'expenses.view', description: 'View expenses' },
+    { key: 'expenses.manage', description: 'Manage expenses' },
+  ] },
+  { key: 'staff', label: 'Staff Management', permissions: [
+    { key: 'staff.view', description: 'View staff' },
+    { key: 'staff.manage', description: 'Manage staff' },
+    { key: 'attendance.view', description: 'View attendance' },
+    { key: 'attendance.manage', description: 'Manage attendance' },
+    { key: 'devices.manage', description: 'Manage devices' },
+  ] },
+  { key: 'finance', label: 'Finance & Reporting', permissions: [
+    { key: 'reports.view', description: 'View reports' },
+    { key: 'reports.viewAll', description: 'View reports across all branches' },
+    { key: 'reports.viewBranch', description: 'View branch reports' },
+    { key: 'reports.viewShift', description: 'View shift reports' },
+    { key: 'reports.export', description: 'Export reports' },
+    { key: 'shifts.view', description: 'View cashier shifts' },
+    { key: 'shifts.manage', description: 'Open and close cashier shifts' },
+    { key: 'shifts.review', description: 'Review shift cash discrepancies' },
+    { key: 'cash.view', description: 'View cash drawer summaries' },
+    { key: 'cash.manage', description: 'Record cash movements' },
+    { key: 'operations.view', description: 'View branch operations' },
+  ] },
+  { key: 'settings', label: 'Settings & System', permissions: [
+    { key: 'settings.view', description: 'View settings' },
+    { key: 'settings.manage', description: 'Update settings' },
+    { key: 'features.manage', description: 'Manage optional features' },
+    { key: 'branches.view', description: 'View branches' },
+    { key: 'branches.manage', description: 'Manage branches' },
+    { key: 'audit.view', description: 'View audit logs' },
+    { key: 'audit.export', description: 'Export audit logs' },
+    { key: 'backup.create', description: 'Create backups' },
+    { key: 'backup.restore', description: 'Restore backups' },
   ] },
 ]
 
@@ -82,35 +184,66 @@ const MOCK_ROLES: Array<{ id: number; key: string; name: string; description: st
   { id: 3, key: 'cashier', name: 'Cashier', description: 'Billing and payments', isSystem: true, isActive: true },
   { id: 4, key: 'waiter', name: 'Waiter', description: 'Takes orders', isSystem: true, isActive: true },
   { id: 5, key: 'kitchen_staff', name: 'Kitchen Staff', description: 'Prepares food', isSystem: true, isActive: true },
+  { id: 6, key: 'accountant', name: 'Accountant', description: 'Views financial reports', isSystem: true, isActive: true },
 ]
+
 const OWNER_PERMISSIONS = [
-  'dashboard.view', 'dashboard.export', 'pos.access', 'orders.view', 'tables.view', 'tables.manage',
-  'tables.operate', 'tables.assign_waiter', 'tables.modify_others', 'reservations.manage',
-  'billing.reopen', 'billing.print', 'kitchen.view', 'menu.view', 'menu.manage',
-  'inventory.view', 'inventory.manage', 'suppliers.view', 'customers.view', 'cash.view',
-  'reports.view', 'reports.viewAll', 'reports.viewBranch', 'users.view', 'users.manage', 'users.create', 'users.update', 'users.delete',
-  'roles.view', 'roles.manage', 'roles.create', 'roles.update', 'roles.delete', 'roles.assign',
-  'permissions.view', 'permissions.manage', 'settings.view',
-  'settings.manage', 'features.manage', 'devices.manage', 'operations.view',
-  'backup.create', 'backup.restore', 'audit.view', 'staff.view', 'staff.manage',
-  'delivery_platforms.view', 'delivery_platforms.manage', 'branches.view', 'branches.manage',
+  'app.access', 'users.view', 'users.manage', 'roles.view', 'roles.manage', 'features.manage',
+  'settings.view', 'settings.manage', 'audit.view', 'audit.export', 'backup.create', 'backup.restore',
+  'dashboard.view', 'dashboard.export', 'branches.view', 'branches.manage', 'staff.view', 'staff.manage',
+  'menu.view', 'menu.manage', 'menu.markSoldOut', 'categories.view', 'categories.manage',
+  'tables.view', 'tables.manage', 'tables.operate', 'tables.assign_waiter', 'tables.modify_others',
+  'reservations.manage', 'orders.view', 'orders.create', 'orders.cancelSent', 'customers.view',
+  'customers.manage', 'delivery_platforms.view', 'delivery_platforms.manage', 'kitchen.view',
+  'kitchen.updateStatus', 'pos.access', 'billing.print', 'billing.reopen', 'payments.take',
+  'refunds.issue', 'refunds.approve', 'discount.apply', 'discount.approve', 'inventory.view',
+  'inventory.manage', 'inventory.override', 'suppliers.view', 'suppliers.manage', 'purchases.view',
+  'purchases.manage', 'expenses.view', 'expenses.manage', 'attendance.view', 'attendance.manage',
+  'shifts.view', 'shifts.manage', 'shifts.review', 'reports.view', 'reports.viewAll',
+  'reports.viewBranch', 'reports.viewShift', 'reports.export', 'operations.view', 'cash.view',
+  'cash.manage',
+]
+
+const BRANCH_MANAGER_PERMISSIONS = [
+  'app.access', 'dashboard.view', 'users.view', 'users.manage', 'roles.view', 'settings.view',
+  'audit.view', 'backup.create', 'branches.view', 'operations.view', 'pos.access', 'orders.view',
+  'orders.create', 'orders.cancelSent', 'tables.view', 'tables.manage', 'tables.operate',
+  'tables.assign_waiter', 'tables.modify_others', 'reservations.manage', 'billing.print',
+  'kitchen.view', 'kitchen.updateStatus', 'menu.view', 'menu.manage', 'menu.markSoldOut',
+  'inventory.view', 'inventory.manage', 'inventory.override', 'suppliers.view', 'staff.view',
+  'staff.manage', 'devices.manage', 'customers.view', 'cash.view', 'cash.manage', 'shifts.view',
+  'shifts.manage', 'shifts.review', 'reports.view', 'reports.viewBranch', 'refunds.issue',
+  'payments.take', 'discount.apply',
+]
+
+const CASHIER_PERMISSIONS = [
+  'app.access', 'dashboard.view', 'pos.access', 'orders.view', 'orders.create', 'customers.view',
+  'payments.take', 'discount.apply', 'billing.print', 'reservations.manage', 'reports.view',
+  'reports.viewShift', 'shifts.view', 'shifts.manage', 'cash.view', 'cash.manage',
+]
+
+const ACCOUNTANT_PERMISSIONS = [
+  'app.access', 'settings.view', 'dashboard.view', 'cash.view', 'reports.view',
 ]
 
 const MOCK_ROLE_PERMISSIONS = new Map<number, string[]>([
   [1, OWNER_PERMISSIONS],
-  [2, ['dashboard.view', 'orders.view', 'tables.view', 'kitchen.view', 'reports.view', 'reports.viewBranch', 'users.view', 'roles.view', 'branches.view']],
-  [3, ['pos.access', 'orders.view', 'payments.take', 'billing.print', 'dashboard.view']],
-  [4, ['orders.view', 'tables.view', 'tables.operate', 'orders.create', 'menu.view']],
-  [5, ['kitchen.view', 'kitchen.updateStatus', 'orders.view']],
+  [2, BRANCH_MANAGER_PERMISSIONS],
+  [3, CASHIER_PERMISSIONS],
+  [4, ['app.access', 'dashboard.view', 'orders.view', 'tables.view', 'tables.operate', 'orders.create', 'menu.view', 'billing.print', 'reservations.manage']],
+  [5, ['app.access', 'kitchen.view', 'kitchen.updateStatus', 'orders.view', 'menu.view', 'menu.markSoldOut']],
+  [6, ACCOUNTANT_PERMISSIONS],
 ])
 
 /** Dev-demo accounts: the browser mock only runs in development (npm run dev). */
 const DEMO_USERS: StoredUser[] = [
   { id: 1, username: 'owner', fullName: 'Demo Owner', password: 'DemoPass123!', pin: '1000', roles: ['owner'], permissions: OWNER_PERMISSIONS, branchId: null, employmentStatus: 'active', isActive: true },
-  { id: 2, username: 'manager', fullName: 'Demo Branch Manager', password: 'DemoPass123!', pin: '2000', roles: ['branch_manager'], permissions: MOCK_ROLE_PERMISSIONS.get(2) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
-  { id: 3, username: 'cashier', fullName: 'Demo Cashier', password: 'DemoPass123!', pin: '3000', roles: ['cashier'], permissions: MOCK_ROLE_PERMISSIONS.get(3) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 2, username: 'manager', fullName: 'Demo Branch Manager', password: 'DemoPass123!', pin: '2000', roles: ['branch_manager'], permissions: BRANCH_MANAGER_PERMISSIONS, branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 3, username: 'cashier', fullName: 'Demo Cashier', password: 'DemoPass123!', pin: '3000', roles: ['cashier'], permissions: CASHIER_PERMISSIONS, branchId: 1, employmentStatus: 'active', isActive: true },
   { id: 4, username: 'waiter', fullName: 'Demo Waiter', password: 'DemoPass123!', pin: '4000', roles: ['waiter'], permissions: MOCK_ROLE_PERMISSIONS.get(4) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
   { id: 5, username: 'kitchen', fullName: 'Demo Kitchen Staff', password: 'DemoPass123!', pin: '5000', roles: ['kitchen_staff'], permissions: MOCK_ROLE_PERMISSIONS.get(5) ?? [], branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 6, username: 'accountant', fullName: 'Demo Accountant', password: 'DemoPass123!', pin: '6000', roles: ['accountant'], permissions: ACCOUNTANT_PERMISSIONS, branchId: 1, employmentStatus: 'active', isActive: true },
+  { id: 7, username: 'cashier2', fullName: 'Demo Cashier Two', password: 'DemoPass123!', pin: '7000', roles: ['cashier'], permissions: CASHIER_PERMISSIONS, branchId: 2, employmentStatus: 'active', isActive: true },
 ]
 
 type SessionStore = Record<string, AuthIdentity>
@@ -150,14 +283,60 @@ function toDeviceResult(device: StoredDevice) {
 }
 
 // ΓöÇΓöÇ Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+function migrateUsers(raw: StoredUser[]): StoredUser[] {
+  const byId = new Map(raw.map((user) => [user.id, user]))
+  const next: StoredUser[] = raw.map((user) => ({ ...user }))
+  for (const demo of DEMO_USERS) {
+    const existing = byId.get(demo.id)
+    const rolePerms = new Set<string>()
+    for (const roleKey of existing?.roles ?? demo.roles) {
+      const role = MOCK_ROLES.find((item) => item.key === roleKey)
+      if (role) for (const key of MOCK_ROLE_PERMISSIONS.get(role.id) ?? []) rolePerms.add(key)
+    }
+    if (existing) {
+      existing.roles = existing.roles.length > 0 ? existing.roles : demo.roles
+      existing.permissions = demo.roles.some((r) => existing.roles.includes(r)) && existing.roles.every((r) => demo.roles.includes(r))
+        ? [...(MOCK_ROLE_PERMISSIONS.get(MOCK_ROLES.find((r) => r.key === existing.roles[0])?.id ?? 0) ?? [])]
+        : [...rolePerms]
+      existing.branchId = demo.branchId
+      existing.employmentStatus = existing.employmentStatus ?? demo.employmentStatus
+      existing.pin = existing.pin ?? demo.pin
+      existing.password = existing.password ?? demo.password
+    } else {
+      next.push({ ...demo })
+    }
+  }
+  next.sort((a, b) => a.id - b.id)
+  return next
+}
+
 function readUsers(): StoredUser[] {
   try {
     const stored = localStorage.getItem(USERS_KEY)
-    if (stored) return JSON.parse(stored) as StoredUser[]
+    if (stored) {
+      const parsed = JSON.parse(stored) as StoredUser[]
+      if (Array.isArray(parsed)) {
+        const migrated = migrateUsers(parsed)
+        writeUsers(migrated)
+        return migrated
+      }
+    }
     writeUsers(DEMO_USERS)
     return DEMO_USERS.map((user) => ({ ...user }))
   } catch {
     return []
+  }
+}
+
+function identityFromUser(user: StoredUser): AuthIdentity {
+  const isGlobal = user.roles.includes('owner') || user.roles.includes('system_admin')
+  return {
+    userId: user.id,
+    username: user.username,
+    fullName: user.fullName,
+    roles: user.roles,
+    permissions: user.permissions ?? [],
+    branchIds: isGlobal ? [] : user.branchId != null ? [user.branchId] : [],
   }
 }
 
@@ -202,10 +381,21 @@ function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) }
 
 function readTablesSnapshot(): TablesSnapshot {
   const stored = readJson<TablesSnapshot | null>(TABLES_MOCK_KEY, null)
-  if (stored && Array.isArray(stored.tables) && Array.isArray(stored.zones)) return stored
-  const seed = clone(SAMPLE_TABLES_SNAPSHOT)
-  writeJson(TABLES_MOCK_KEY, seed)
-  return seed
+  const snapshot = stored && Array.isArray(stored.tables) && Array.isArray(stored.zones)
+    ? stored
+    : clone(SAMPLE_TABLES_SNAPSHOT)
+  let changed = !stored
+  for (const order of readFinance().seededOrders) {
+    if (!snapshot.orders.some((existing) => existing.id === order.id)) {
+      snapshot.orders.push(clone(order))
+      changed = true
+    }
+  }
+  if (changed) {
+    touchSummary(snapshot)
+    writeJson(TABLES_MOCK_KEY, snapshot)
+  }
+  return snapshot
 }
 
 function writeTablesSnapshot(snapshot: TablesSnapshot): void {
@@ -610,6 +800,1782 @@ const MOCK_POLICIES: Array<{ key: string; label: string; description: string; de
   { key: 'features.manageLocal', label: 'Manage local features', description: 'Allow this branch to turn optional features on or off.', defaultEnabled: false },
 ]
 
+// ── Finance mock engine (POS sales, refunds, shifts, cash, reports) ────────
+class MockFailure extends Error {}
+
+function mockFail(message: string): never {
+  throw new MockFailure(message)
+}
+
+async function mockRun<T>(fn: () => T | Promise<T>): Promise<IpcResult<T>> {
+  try {
+    return ok(await fn())
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error))
+  }
+}
+
+interface StoredPosSale {
+  id: number
+  receiptNo: string
+  barcode: string
+  orderType: string
+  paymentMethod: string
+  paymentStatus: string
+  subtotalCents: number
+  serviceChargeCents: number
+  taxCents: number
+  discountCents: number
+  totalCents: number
+  tenderedCents: number
+  changeCents: number
+  paymentReference: string | null
+  terminalId: string | null
+  cashierUserId: number
+  cashierName: string
+  branchId: number
+  shiftId: number | null
+  createdAt: string
+  idempotencyKey: string | null
+  fingerprint: string | null
+  payments: Array<{ id: number; paymentMethod: string; amountCents: number; paymentReference: string | null; createdAt: string }>
+  lines: Array<{ productId: string | null; name: string; unitPriceCents: number; quantity: number; modifiers: string[]; lineTotalCents: number }>
+}
+
+interface StoredRefund {
+  id: number
+  saleId: number | null
+  orderId: number | null
+  receiptNo: string | null
+  amountCents: number
+  paymentMethod: string
+  refundPaymentMethod: string | null
+  reason: string
+  createdBy: number | null
+  createdByName: string | null
+  branchId: number | null
+  shiftId: number | null
+  supervisorPayout: boolean
+  idempotencyKey: string | null
+  fingerprint: string | null
+  createdAt: string
+}
+
+interface MockFinanceState {
+  posSales: StoredPosSale[]
+  refunds: StoredRefund[]
+  shifts: CashShiftRecord[]
+  movements: CashMovementRecord[]
+  nextPosId: number
+  nextRefundId: number
+  nextShiftId: number
+  nextMovementId: number
+  shiftCounter: number
+  branchByOrder: Record<number, number>
+  seededOrders: TableOrderRecord[]
+}
+
+interface MockActor {
+  userId: number
+  username: string
+  fullName: string
+  roles: string[]
+  permissions: string[]
+  branchIds: number[]
+  isGlobal: boolean
+  isManager: boolean
+}
+
+function round2(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
+function toCents(value: number): number {
+  return Math.round(value * 100)
+}
+
+function fromCents(value: number): number {
+  return value / 100
+}
+
+function colomboDateKey(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const colombo = new Date(date.getTime() + (5 * 60 + 30) * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${colombo.getUTCFullYear()}-${pad(colombo.getUTCMonth() + 1)}-${pad(colombo.getUTCDate())}`
+}
+
+function hashMock(value: unknown): string {
+  const text = JSON.stringify(value)
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function seedFinanceState(): MockFinanceState {
+  const now = Date.now()
+  const ago = (days: number, hours = 0) => new Date(now - days * 86_400_000 - hours * 3_600_000).toISOString()
+  const menu = initialMenuState()
+  const productById = new Map(menu.products.map((product) => [product.id, product]))
+
+  const makePos = (config: {
+    id: number
+    branchId: number
+    cashierUserId: number
+    cashierName: string
+    createdAt: string
+    orderType?: string
+    items: Array<{ productId: number; quantity: number; modifiers?: string[] }>
+    payments: Array<{ method: string; cents?: number; ref?: string }>
+    paymentStatus?: string
+  }): StoredPosSale => {
+    const lines = config.items.map((item) => {
+      const product = productById.get(item.productId)
+      const unitPriceCents = Math.round((product?.effectivePrice ?? product?.price ?? 0) * 100)
+      return {
+        productId: product?.uid ?? null,
+        name: product?.name ?? `Item ${item.productId}`,
+        unitPriceCents,
+        quantity: item.quantity,
+        modifiers: item.modifiers ?? [],
+        lineTotalCents: unitPriceCents * item.quantity,
+      }
+    })
+    const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0)
+    const serviceChargeCents = Math.round(subtotalCents * 0.1)
+    const taxCents = Math.round(subtotalCents * 0.08)
+    const totalCents = subtotalCents + serviceChargeCents + taxCents
+    const payments = config.payments.map((entry, index) => ({
+      id: config.id * 10 + index,
+      paymentMethod: entry.method,
+      amountCents: entry.cents ?? 0,
+      paymentReference: entry.ref ?? null,
+      createdAt: config.createdAt,
+    }))
+    const filled = payments.reduce((sum, entry) => sum + entry.amountCents, 0)
+    if (filled !== totalCents) {
+      const last = payments[payments.length - 1]
+      if (last) last.amountCents += totalCents - filled
+    }
+    const methods = [...new Set(payments.map((entry) => entry.paymentMethod))]
+    const paymentMethod = methods.length > 1 ? 'split' : methods[0] ?? 'cash'
+    const hasCash = payments.some((entry) => entry.paymentMethod === 'cash')
+    const tenderedCents = hasCash ? totalCents : totalCents
+    const receiptNo = `POS-${colomboDateKey(config.createdAt).replace(/-/g, '')}-${String(100000 + config.id).slice(-6)}`
+    return {
+      id: config.id,
+      receiptNo,
+      barcode: `BILL-${String(config.id).padStart(8, '0')}`,
+      orderType: config.orderType ?? 'counter',
+      paymentMethod,
+      paymentStatus: config.paymentStatus ?? 'paid',
+      subtotalCents,
+      serviceChargeCents,
+      taxCents,
+      discountCents: 0,
+      totalCents,
+      tenderedCents,
+      changeCents: Math.max(0, tenderedCents - totalCents),
+      paymentReference: payments.find((entry) => entry.paymentReference)?.paymentReference ?? null,
+      terminalId: 'TERM-01',
+      cashierUserId: config.cashierUserId,
+      cashierName: config.cashierName,
+      branchId: config.branchId,
+      shiftId: null,
+      createdAt: config.createdAt,
+      idempotencyKey: null,
+      fingerprint: null,
+      payments,
+      lines,
+    }
+  }
+
+  const posSales: StoredPosSale[] = [
+    makePos({ id: 1, branchId: 1, cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(0, 2), items: [{ productId: 1, quantity: 1 }], payments: [{ method: 'cash' }] }),
+    makePos({ id: 2, branchId: 1, cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(0, 1), orderType: 'takeaway', items: [{ productId: 2, quantity: 2 }], payments: [{ method: 'cash', cents: 200000 }, { method: 'card' }] }),
+    makePos({ id: 3, branchId: 1, cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(1, 2), items: [{ productId: 5, quantity: 1 }], payments: [{ method: 'card', ref: 'CARD-0031' }] }),
+    makePos({ id: 4, branchId: 2, cashierUserId: 7, cashierName: 'Demo Cashier Two', createdAt: ago(2, 1), items: [{ productId: 9, quantity: 2 }], payments: [{ method: 'lanka-qr', ref: 'QR-2204' }] }),
+    makePos({ id: 5, branchId: 2, cashierUserId: 7, cashierName: 'Demo Cashier Two', createdAt: ago(3, 4), items: [{ productId: 11, quantity: 1 }], payments: [{ method: 'card', ref: 'CARD-0042' }], paymentStatus: 'refunded' }),
+    makePos({ id: 6, branchId: 1, cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(5, 3), items: [{ productId: 6, quantity: 3 }], payments: [{ method: 'cash' }] }),
+    makePos({ id: 7, branchId: 3, cashierUserId: 1, cashierName: 'Demo Owner', createdAt: ago(8, 2), items: [{ productId: 17, quantity: 1 }], payments: [{ method: 'card', ref: 'CARD-0088' }] }),
+    makePos({ id: 8, branchId: 1, cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(35, 2), items: [{ productId: 4, quantity: 2 }], payments: [{ method: 'card', ref: 'CARD-0090' }] }),
+    makePos({ id: 9, branchId: 2, cashierUserId: 7, cashierName: 'Demo Cashier Two', createdAt: ago(0, 0.5), items: [{ productId: 10, quantity: 4 }], payments: [{ method: 'cash' }] }),
+    makePos({ id: 10, branchId: 2, cashierUserId: 7, cashierName: 'Demo Cashier Two', createdAt: ago(0, 0.25), orderType: 'takeaway', items: [{ productId: 14, quantity: 3 }], payments: [{ method: 'lanka-qr', ref: 'QR-2299' }] }),
+  ]
+
+  const shifts: CashShiftRecord[] = [
+    {
+      id: 1, shiftNo: 'SHIFT-000001', cashierUserId: 3, cashierName: 'Demo Cashier', branchId: 1,
+      status: 'closed', openedAt: ago(5, 5), closedAt: ago(5, 1), openingCashCents: 500000,
+      expectedCashCents: 730100, actualCashCents: 729100, discrepancyCents: -1000, closedBy: 3,
+      closeNote: 'Short by ten rupees.', reviewStatus: 'pending', reviewedBy: null, reviewedAt: null, reviewNote: null,
+    },
+    {
+      id: 2, shiftNo: 'SHIFT-000002', cashierUserId: 3, cashierName: 'Demo Cashier', branchId: 1,
+      status: 'closed', openedAt: ago(2, 5), closedAt: ago(2, 1), openingCashCents: 300000,
+      expectedCashCents: 480000, actualCashCents: 482000, discrepancyCents: 2000, closedBy: 3,
+      closeNote: 'Extra two thousand cents.', reviewStatus: 'accepted', reviewedBy: 2, reviewedAt: ago(2, 0.5), reviewNote: 'Counted twice, accepted.',
+    },
+    {
+      id: 3, shiftNo: 'SHIFT-000003', cashierUserId: 7, cashierName: 'Demo Cashier Two', branchId: 2,
+      status: 'closed', openedAt: ago(3, 5), closedAt: ago(3, 1), openingCashCents: 400000,
+      expectedCashCents: 550000, actualCashCents: 550000, discrepancyCents: 0, closedBy: 7,
+      closeNote: null, reviewStatus: 'resolved', reviewedBy: 2, reviewedAt: ago(3, 0.5), reviewNote: 'Balanced.',
+    },
+    {
+      id: 4, shiftNo: 'SHIFT-000004', cashierUserId: 7, cashierName: 'Demo Cashier Two', branchId: 2,
+      status: 'open', openedAt: ago(0, 1), closedAt: null, openingCashCents: 350000,
+      expectedCashCents: 350000, actualCashCents: null, discrepancyCents: null, closedBy: null,
+      closeNote: null, reviewStatus: 'pending', reviewedBy: null, reviewedAt: null, reviewNote: null,
+    },
+  ]
+
+  const movements: CashMovementRecord[] = [
+    { id: 1, shiftId: 1, movementType: 'sale_deposit', amountCents: 230100, balanceAfterCents: 730100, sourceType: 'pos_sale', sourceId: '6', reason: 'POS sale POS-0006', createdBy: 3, createdAt: ago(5, 3) },
+    { id: 2, shiftId: 2, movementType: 'sale_deposit', amountCents: 180000, balanceAfterCents: 480000, sourceType: 'pos_sale', sourceId: 'seed-2', reason: 'POS sale POS-0002', createdBy: 3, createdAt: ago(2, 4) },
+    { id: 3, shiftId: 3, movementType: 'sale_deposit', amountCents: 150000, balanceAfterCents: 550000, sourceType: 'pos_sale', sourceId: 'seed-3', reason: 'POS sale POS-0003', createdBy: 7, createdAt: ago(3, 4) },
+    { id: 4, shiftId: 4, movementType: 'sale_deposit', amountCents: 306800, balanceAfterCents: 656800, sourceType: 'pos_sale', sourceId: '9', reason: 'POS sale POS-0009', createdBy: 7, createdAt: ago(0, 0.5) },
+    { id: 5, shiftId: 4, movementType: 'refund_payout', amountCents: -10000, balanceAfterCents: 646800, sourceType: 'refund', sourceId: '4', reason: 'Refund POS-0009: Item returned', createdBy: 7, createdAt: ago(0, 0.4) },
+  ]
+
+  const refunds: StoredRefund[] = [
+    {
+      id: 1, saleId: 3, orderId: null, receiptNo: posSales[2]!.receiptNo, amountCents: 30000,
+      paymentMethod: 'card', refundPaymentMethod: 'card', reason: 'Customer changed order', createdBy: 3,
+      createdByName: 'Demo Cashier', branchId: 1, shiftId: null, supervisorPayout: false,
+      idempotencyKey: null, fingerprint: null, createdAt: ago(1, 1),
+    },
+    {
+      id: 2, saleId: 5, orderId: null, receiptNo: posSales[4]!.receiptNo, amountCents: posSales[4]!.totalCents,
+      paymentMethod: 'card', refundPaymentMethod: 'card', reason: 'Wrong item served', createdBy: 7,
+      createdByName: 'Demo Cashier Two', branchId: 2, shiftId: null, supervisorPayout: false,
+      idempotencyKey: null, fingerprint: null, createdAt: ago(3, 2),
+    },
+    {
+      id: 3, saleId: null, orderId: 203, receiptNo: 'BR1-TBL-000203', amountCents: 20000,
+      paymentMethod: 'cash', refundPaymentMethod: 'card', reason: 'Dessert not delivered', createdBy: 2,
+      createdByName: 'Demo Branch Manager', branchId: 1, shiftId: null, supervisorPayout: false,
+      idempotencyKey: null, fingerprint: null, createdAt: ago(4, 1),
+    },
+    {
+      id: 4, saleId: 9, orderId: null, receiptNo: posSales[8]!.receiptNo, amountCents: 10000,
+      paymentMethod: 'cash', refundPaymentMethod: 'cash', reason: 'Item returned', createdBy: 7,
+      createdByName: 'Demo Cashier Two', branchId: 2, shiftId: 4, supervisorPayout: false,
+      idempotencyKey: null, fingerprint: null, createdAt: ago(0, 0.4),
+    },
+  ]
+
+  const makeOrder = (config: {
+    id: number
+    branchId: number
+    branchCode: string
+    cashierUserId: number
+    cashierName: string
+    createdAt: string
+    items: Array<{ productId: number; quantity: number }>
+    payments: Array<{ method: string; cents: number; ref?: string }>
+    paymentStatus?: string
+  }): { order: TableOrderRecord; branchId: number } => {
+    const lines = config.items.map((item, index) => {
+      const product = productById.get(item.productId)
+      return {
+        id: config.id * 100 + index + 1,
+        orderId: config.id,
+        name: product?.name ?? `Item ${item.productId}`,
+        unitPrice: product?.effectivePrice ?? product?.price ?? 0,
+        quantity: item.quantity,
+        modifier: null,
+        imageRef: null,
+        sortOrder: index,
+        kitchenStatus: 'served' as const,
+        productId: item.productId,
+      }
+    })
+    const subtotalCents = lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0)
+    const serviceChargeCents = Math.round(subtotalCents * 0.1)
+    const taxCents = Math.round(subtotalCents * 0.08)
+    const methods = [...new Set(config.payments.map((payment) => payment.method))]
+    const payments = config.payments.map((payment, index) => ({
+      id: config.id * 10 + index,
+      paymentMethod: payment.method,
+      amount: fromCents(payment.cents),
+      paymentReference: payment.ref ?? null,
+      shiftId: null,
+      cashierUserId: config.cashierUserId,
+      cashierName: config.cashierName,
+      createdAt: config.createdAt,
+    }))
+    const order = {
+      id: config.id,
+      orderNo: `${config.branchCode}-TBL-${String(config.id).padStart(6, '0')}`,
+      tableId: null,
+      tableName: 'Takeaway',
+      customerId: null,
+      customerName: 'Walk-in',
+      reservationId: null,
+      orderType: 'takeaway',
+      status: 'completed',
+      paymentStatus: config.paymentStatus ?? 'paid',
+      paymentMethod: methods.length > 1 ? 'split' : methods[0] ?? 'cash',
+      cashierUserId: config.cashierUserId,
+      cashierName: config.cashierName,
+      discountAmount: 0,
+      serviceCharge: fromCents(serviceChargeCents),
+      taxAmount: fromCents(taxCents),
+      note: null,
+      isSplit: false,
+      mergedIntoOrderId: null,
+      createdAt: config.createdAt,
+      billPrintedAt: config.createdAt,
+      completedAt: config.createdAt,
+      lines,
+      payments,
+    } as unknown as TableOrderRecord
+    return { order, branchId: config.branchId }
+  }
+
+  const builtOrders = [
+    makeOrder({ id: 201, branchId: 1, branchCode: 'BR1', cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(0, 3), items: [{ productId: 1, quantity: 1 }, { productId: 19, quantity: 1 }], payments: [{ method: 'cash', cents: 0 }] }),
+    makeOrder({ id: 202, branchId: 2, branchCode: 'BR2', cashierUserId: 7, cashierName: 'Demo Cashier Two', createdAt: ago(1, 3), items: [{ productId: 7, quantity: 2 }, { productId: 20, quantity: 1 }], payments: [{ method: 'card', cents: 200000, ref: 'CARD-0202' }, { method: 'lanka-qr', cents: 0, ref: 'QR-0202' }] }),
+    makeOrder({ id: 203, branchId: 1, branchCode: 'BR1', cashierUserId: 3, cashierName: 'Demo Cashier', createdAt: ago(4, 3), items: [{ productId: 16, quantity: 1 }, { productId: 5, quantity: 1 }], payments: [{ method: 'cash', cents: 0 }] }),
+    makeOrder({ id: 204, branchId: 3, branchCode: 'BR3', cashierUserId: 1, cashierName: 'Demo Owner', createdAt: ago(8, 3), items: [{ productId: 8, quantity: 1 }, { productId: 21, quantity: 1 }], payments: [{ method: 'card', cents: 0, ref: 'CARD-0204' }] }),
+  ]
+  const branchByOrder: Record<number, number> = {}
+  for (const { order, branchId } of builtOrders) {
+    branchByOrder[order.id] = branchId
+    const subtotalCents = order.lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0)
+    const totalCents = subtotalCents + toCents(order.serviceCharge) + toCents(order.taxAmount)
+    const paid = order.payments.reduce((sum, payment) => sum + toCents(payment.amount), 0)
+    const last = order.payments[order.payments.length - 1]
+    if (last && paid !== totalCents) {
+      last.amount = fromCents(toCents(last.amount) + totalCents - paid)
+    }
+  }
+
+  return {
+    posSales,
+    refunds,
+    shifts,
+    movements,
+    nextPosId: Math.max(...posSales.map((sale) => sale.id)) + 1,
+    nextRefundId: Math.max(...refunds.map((refund) => refund.id)) + 1,
+    nextShiftId: Math.max(...shifts.map((shift) => shift.id)) + 1,
+    nextMovementId: Math.max(...movements.map((movement) => movement.id)) + 1,
+    shiftCounter: shifts.length,
+    branchByOrder,
+    seededOrders: builtOrders.map((entry) => entry.order),
+  }
+}
+
+function readFinance(): MockFinanceState {
+  const stored = readJson<MockFinanceState | null>(FINANCE_KEY, null)
+  if (stored && Array.isArray(stored.posSales) && Array.isArray(stored.shifts)) return stored
+  const seed = seedFinanceState()
+  writeJson(FINANCE_KEY, seed)
+  return seed
+}
+
+function writeFinance(state: MockFinanceState): void {
+  writeJson(FINANCE_KEY, state)
+}
+
+function resolveActor(token: unknown): MockActor {
+  const sessions = readSessions()
+  const identity = typeof token === 'string' ? sessions[token] : undefined
+  if (!identity) mockFail('Session expired.')
+  const user = readUsers().find((item) => item.id === identity!.userId)
+  const fresh = user ? identityFromUser(user) : identity!
+  const isGlobal = fresh.roles.includes('owner') || fresh.roles.includes('system_admin')
+  return {
+    userId: fresh.userId,
+    username: fresh.username,
+    fullName: fresh.fullName,
+    roles: fresh.roles,
+    permissions: fresh.permissions ?? [],
+    branchIds: fresh.branchIds ?? [],
+    isGlobal,
+    isManager: isGlobal || fresh.roles.includes('branch_manager'),
+  }
+}
+
+function actorHasPermission(actor: MockActor, permission: string): boolean {
+  return actor.isGlobal || actor.permissions.includes(permission)
+}
+
+function requireActorPermission(actor: MockActor, permission: string): void {
+  if (!actorHasPermission(actor, permission)) {
+    mockFail(`You do not have permission to perform this action: ${permission}`)
+  }
+}
+
+function requireActorAnyPermission(actor: MockActor, permissions: string[]): void {
+  if (actor.isGlobal || permissions.some((permission) => actor.permissions.includes(permission))) return
+  mockFail(`You do not have permission to perform this action: ${permissions.join(' or ')}`)
+}
+
+function actorAccessibleBranchIds(actor: MockActor): number[] | null {
+  if (actor.isGlobal) return null
+  return actor.branchIds
+}
+
+function actorCanAccessBranch(actor: MockActor, branchId: number | null | undefined): boolean {
+  const accessible = actorAccessibleBranchIds(actor)
+  if (accessible === null) return true
+  return branchId != null && accessible.includes(branchId)
+}
+
+function assertActorBranchAccess(actor: MockActor, branchId: number | null | undefined): void {
+  if (!actorCanAccessBranch(actor, branchId)) mockFail('You do not have access to this branch.')
+}
+
+function resolveFinancialBranch(actor: MockActor, branchIdInput: unknown): number {
+  const accessible = actorAccessibleBranchIds(actor)
+  const requested =
+    branchIdInput === undefined || branchIdInput === null || branchIdInput === ''
+      ? null
+      : Number(branchIdInput)
+  if (requested !== null) {
+    if (!Number.isInteger(requested) || requested <= 0) mockFail('A valid branch id is required.')
+    assertActorBranchAccess(actor, requested)
+    return requested
+  }
+  if (accessible !== null) {
+    if (accessible.length === 0) mockFail('No operating branch is assigned to this user.')
+    if (accessible.length === 1) return accessible[0]!
+    mockFail('Select an operating branch before continuing.')
+  }
+  if (MOCK_BRANCHES.length === 0) mockFail('No branch exists. Create a branch first.')
+  if (MOCK_BRANCHES.length === 1) return MOCK_BRANCHES[0]!.id
+  mockFail('Select an operating branch before continuing.')
+}
+
+function resolveWriteBranch(actor: MockActor): number {
+  const accessible = actorAccessibleBranchIds(actor)
+  if (accessible !== null) {
+    if (accessible.length === 0) mockFail('No operating branch is assigned to this user.')
+    return accessible[0]!
+  }
+  const first = [...MOCK_BRANCHES].sort((a, b) => a.id - b.id)[0]
+  if (!first) mockFail('No branch exists. Create a branch first.')
+  return first.id
+}
+
+function branchName(branchId: number): string {
+  return MOCK_BRANCHES.find((branch) => branch.id === branchId)?.name ?? 'Unknown'
+}
+
+function toPosPublic(sale: StoredPosSale): PosSaleRecord {
+  return {
+    id: sale.id,
+    receiptNo: sale.receiptNo,
+    barcode: sale.barcode,
+    orderType: sale.orderType,
+    paymentMethod: sale.paymentMethod,
+    paymentStatus: sale.paymentStatus,
+    subtotal: fromCents(sale.subtotalCents),
+    serviceCharge: fromCents(sale.serviceChargeCents),
+    taxAmount: fromCents(sale.taxCents),
+    discountAmount: fromCents(sale.discountCents),
+    total: fromCents(sale.totalCents),
+    tenderedAmount: fromCents(sale.tenderedCents),
+    changeAmount: fromCents(sale.changeCents),
+    paymentReference: sale.paymentReference,
+    terminalId: sale.terminalId,
+    cashierName: sale.cashierName,
+    createdAt: sale.createdAt,
+    payments: sale.payments.map((payment) => ({
+      id: payment.id,
+      paymentMethod: payment.paymentMethod,
+      amount: fromCents(payment.amountCents),
+      paymentReference: payment.paymentReference,
+      createdAt: payment.createdAt,
+    })),
+    lines: sale.lines.map((line) => ({
+      name: line.name,
+      unitPrice: fromCents(line.unitPriceCents),
+      quantity: line.quantity,
+      modifiers: line.modifiers,
+      lineTotal: fromCents(line.lineTotalCents),
+    })),
+  }
+}
+
+function toRefundPublic(refund: StoredRefund): RefundRecord {
+  return {
+    id: refund.id,
+    saleId: refund.saleId,
+    orderId: refund.orderId,
+    receiptNo: refund.receiptNo,
+    amount: fromCents(refund.amountCents),
+    paymentMethod: refund.paymentMethod,
+    refundPaymentMethod: refund.refundPaymentMethod,
+    reason: refund.reason,
+    createdBy: refund.createdBy,
+    createdByName: refund.createdByName,
+    shiftId: refund.shiftId,
+    supervisorPayout: refund.supervisorPayout,
+    createdAt: refund.createdAt,
+  }
+}
+
+function findOpenShift(state: MockFinanceState, userId: number, branchId: number | null): CashShiftRecord | undefined {
+  if (branchId === null) return undefined
+  return state.shifts.find(
+    (shift) => shift.cashierUserId === userId && shift.branchId === branchId && shift.status === 'open',
+  )
+}
+
+function shiftMovements(state: MockFinanceState, shiftId: number): CashMovementRecord[] {
+  return state.movements.filter((movement) => movement.shiftId === shiftId).sort((a, b) => a.id - b.id)
+}
+
+const SYSTEM_MOVEMENT_SOURCES = new Set(['pos_sale', 'table_order_payment', 'refund'])
+const NEGATIVE_MOVEMENT_TYPES = new Set(['cash_out', 'refund_payout'])
+
+function appendMovement(
+  state: MockFinanceState,
+  input: {
+    shiftId: number
+    movementType: string
+    amountCents: number
+    sourceType: string | null
+    sourceId: string | null
+    reason: string
+    createdBy: number
+  },
+): CashMovementRecord {
+  const signed = NEGATIVE_MOVEMENT_TYPES.has(input.movementType)
+    ? -Math.abs(input.amountCents)
+    : input.movementType === 'adjustment'
+      ? input.amountCents
+      : Math.abs(input.amountCents)
+  if (signed === 0) mockFail('Amount must be a non-zero whole number of cents.')
+  if (input.sourceType !== null && input.sourceId !== null && SYSTEM_MOVEMENT_SOURCES.has(input.sourceType)) {
+    const existing = state.movements.find(
+      (movement) => movement.sourceType === input.sourceType && movement.sourceId === input.sourceId,
+    )
+    if (existing) return existing
+  }
+  const shift = state.shifts.find((item) => item.id === input.shiftId)
+  if (!shift || shift.status !== 'open') {
+    mockFail('No open shift found for that id, or the shift is already closed.')
+  }
+  const previous = shiftMovements(state, input.shiftId).at(-1)
+  const priorBalance = previous?.balanceAfterCents ?? shift.openingCashCents
+  const balanceAfter = priorBalance + signed
+  const movement: CashMovementRecord = {
+    id: state.nextMovementId++,
+    shiftId: input.shiftId,
+    movementType: input.movementType,
+    amountCents: signed,
+    balanceAfterCents: balanceAfter,
+    sourceType: input.sourceType,
+    sourceId: input.sourceId,
+    reason: input.reason,
+    createdBy: input.createdBy,
+    createdAt: new Date().toISOString(),
+  }
+  state.movements.push(movement)
+  return movement
+}
+
+function summarizeShift(state: MockFinanceState, shift: CashShiftRecord): ShiftCashSummary {
+  const movements = shiftMovements(state, shift.id)
+  let cashPosSalesCents = 0
+  let cashTableSalesCents = 0
+  let cashInCents = 0
+  let floatTopUpCents = 0
+  let cashOutCents = 0
+  let refundPayoutCents = 0
+  let adjustmentsCents = 0
+  for (const movement of movements) {
+    switch (movement.movementType) {
+      case 'sale_deposit':
+        if (movement.sourceType === 'table_order_payment') cashTableSalesCents += movement.amountCents
+        else cashPosSalesCents += movement.amountCents
+        break
+      case 'cash_in': cashInCents += movement.amountCents; break
+      case 'float_top_up': floatTopUpCents += movement.amountCents; break
+      case 'cash_out': cashOutCents += -movement.amountCents; break
+      case 'refund_payout': refundPayoutCents += -movement.amountCents; break
+      case 'adjustment': adjustmentsCents += movement.amountCents; break
+    }
+  }
+  const expectedCashCents = shift.openingCashCents + movements.reduce((sum, movement) => sum + movement.amountCents, 0)
+  return {
+    shift,
+    openingCashCents: shift.openingCashCents,
+    cashSalesCents: cashPosSalesCents + cashTableSalesCents,
+    cashPosSalesCents,
+    cashTableSalesCents,
+    cashInCents,
+    floatTopUpCents,
+    cashOutCents,
+    refundPayoutCents,
+    adjustmentsCents,
+    expectedCashCents,
+    actualCashCents: shift.actualCashCents,
+    discrepancyCents: shift.actualCashCents === null ? null : shift.actualCashCents - expectedCashCents,
+    movementCount: movements.length,
+  }
+}
+
+function assertShiftViewAccess(actor: MockActor, shift: CashShiftRecord): void {
+  assertActorBranchAccess(actor, shift.branchId)
+  if (actor.isManager) return
+  if (shift.cashierUserId !== actor.userId) mockFail('You can only view your own shifts.')
+}
+
+interface ReportFilterInput {
+  range?: string
+  startDate?: string | null
+  endDate?: string | null
+  branchId?: number | string | null
+}
+
+interface ReportBounds {
+  startMs: number | null
+  endMs: number | null
+}
+
+function resolveReportBounds(filter: ReportFilterInput): ReportBounds {
+  const range = filter.range
+  if (range === 'all') return { startMs: null, endMs: null }
+  const now = new Date()
+  const colomboNow = new Date(now.getTime() + (5 * 60 + 30) * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const localToday = colomboNow.toISOString().slice(0, 10)
+  let startDate: string | null = null
+  let endDate: string | null = null
+  switch (range) {
+    case 'today':
+      startDate = localToday; endDate = localToday; break
+    case 'yesterday': {
+      const yesterday = new Date(colomboNow.getTime() - 86_400_000)
+      startDate = yesterday.toISOString().slice(0, 10); endDate = startDate; break
+    }
+    case 'last7d': {
+      const start = new Date(colomboNow.getTime() - 6 * 86_400_000)
+      startDate = start.toISOString().slice(0, 10); endDate = localToday; break
+    }
+    case 'last30d': {
+      const start = new Date(colomboNow.getTime() - 29 * 86_400_000)
+      startDate = start.toISOString().slice(0, 10); endDate = localToday; break
+    }
+    case 'thisWeek': {
+      const start = new Date(colomboNow.getTime() - colomboNow.getUTCDay() * 86_400_000)
+      startDate = start.toISOString().slice(0, 10); endDate = localToday; break
+    }
+    case 'thisMonth':
+      startDate = `${colomboNow.getUTCFullYear()}-${pad(colomboNow.getUTCMonth() + 1)}-01`; endDate = localToday; break
+    case 'previousMonth': {
+      const firstOfThisMonth = new Date(Date.UTC(colomboNow.getUTCFullYear(), colomboNow.getUTCMonth(), 1))
+      const lastOfPrevMonth = new Date(firstOfThisMonth.getTime() - 1)
+      const firstOfPrevMonth = new Date(Date.UTC(lastOfPrevMonth.getUTCFullYear(), lastOfPrevMonth.getUTCMonth(), 1))
+      startDate = firstOfPrevMonth.toISOString().slice(0, 10); endDate = lastOfPrevMonth.toISOString().slice(0, 10); break
+    }
+    case 'custom':
+      if (!filter.startDate || !filter.endDate) mockFail('Custom range requires startDate and endDate.')
+      startDate = filter.startDate; endDate = filter.endDate; break
+    default:
+      return { startMs: null, endMs: null }
+  }
+  if (startDate === null || endDate === null) return { startMs: null, endMs: null }
+  const startMs = new Date(`${startDate}T00:00:00+05:30`).getTime()
+  const endMs = new Date(`${endDate}T23:59:59.999+05:30`).getTime()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) mockFail('Invalid date range.')
+  return { startMs, endMs }
+}
+
+function buildMockReport(actor: MockActor, filterInput: unknown): SalesReport {
+  requireActorPermission(actor, 'reports.view')
+  if (!filterInput || typeof filterInput !== 'object' || Array.isArray(filterInput)) {
+    mockFail('A report range is required.')
+  }
+  const filter = filterInput as ReportFilterInput
+  let explicitBranchId: number | null = null
+  if (filter.branchId !== undefined && filter.branchId !== null && filter.branchId !== '') {
+    const parsed = Number(filter.branchId)
+    if (!Number.isInteger(parsed) || parsed <= 0) mockFail('A valid branch id is required.')
+    assertActorBranchAccess(actor, parsed)
+    explicitBranchId = parsed
+  }
+  const bounds = resolveReportBounds(filter)
+  const accessible = actorAccessibleBranchIds(actor)
+  const inScope = (branchId: number, createdAt: string): boolean => {
+    if (accessible !== null && !accessible.includes(branchId)) return false
+    if (explicitBranchId !== null && branchId !== explicitBranchId) return false
+    if (bounds.startMs !== null && bounds.endMs !== null) {
+      const time = new Date(createdAt).getTime()
+      if (Number.isNaN(time) || time < bounds.startMs || time > bounds.endMs) return false
+    }
+    return true
+  }
+
+  const state = readFinance()
+  const snapshot = readTablesSnapshot()
+  const refundedBySale = new Map<number, number>()
+  const refundedByOrder = new Map<number, number>()
+  for (const refund of state.refunds) {
+    if (refund.saleId !== null) refundedBySale.set(refund.saleId, (refundedBySale.get(refund.saleId) ?? 0) + refund.amountCents)
+    if (refund.orderId !== null) refundedByOrder.set(refund.orderId, (refundedByOrder.get(refund.orderId) ?? 0) + refund.amountCents)
+  }
+
+  const transactions: SalesReportRow[] = []
+  const includedPos = new Map<number, StoredPosSale>()
+  const includedOrders = new Map<number, TableOrderRecord>()
+  for (const sale of state.posSales) {
+    if (!['paid', 'refunded'].includes(sale.paymentStatus)) continue
+    if (!inScope(sale.branchId, sale.createdAt)) continue
+    const refundedCents = refundedBySale.get(sale.id) ?? 0
+    includedPos.set(sale.id, sale)
+    transactions.push({
+      source: 'pos', id: sale.id, receiptNo: sale.receiptNo, orderType: sale.orderType,
+      paymentMethod: sale.paymentMethod, paymentStatus: sale.paymentStatus,
+      cashierUserId: sale.cashierUserId, cashierName: sale.cashierName,
+      branchId: sale.branchId, branchName: branchName(sale.branchId),
+      grossCents: sale.totalCents, discountsCents: sale.discountCents, taxCents: sale.taxCents,
+      serviceChargeCents: sale.serviceChargeCents, refundedCents,
+      netCents: sale.totalCents - refundedCents, createdAt: sale.createdAt,
+    })
+  }
+  for (const order of snapshot.orders) {
+    if (['cancelled', 'merged'].includes(order.status)) continue
+    if (!['paid', 'refunded'].includes(order.paymentStatus)) continue
+    const orderBranch = state.branchByOrder[order.id] ?? 1
+    const txTime = order.completedAt ?? order.createdAt
+    if (!inScope(orderBranch, txTime)) continue
+    const lineSubtotalCents = order.lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0)
+    const serviceCents = toCents(order.serviceCharge)
+    const taxCents = toCents(order.taxAmount)
+    const discountCents = toCents(order.discountAmount)
+    const grossCents = lineSubtotalCents + serviceCents + taxCents - discountCents
+    const refundedCents = refundedByOrder.get(order.id) ?? 0
+    includedOrders.set(order.id, order)
+    transactions.push({
+      source: 'table', id: order.id, receiptNo: order.orderNo, orderType: order.orderType,
+      paymentMethod: order.paymentMethod ?? '', paymentStatus: order.paymentStatus,
+      cashierUserId: order.cashierUserId, cashierName: order.cashierName,
+      branchId: orderBranch, branchName: branchName(orderBranch),
+      grossCents, discountsCents: discountCents, taxCents, serviceChargeCents: serviceCents,
+      refundedCents, netCents: grossCents - refundedCents, createdAt: txTime,
+    })
+  }
+
+  let grossSalesCents = 0
+  let discountsCents = 0
+  let refundsCents = 0
+  let taxCents = 0
+  let serviceChargeCents = 0
+  for (const tx of transactions) {
+    grossSalesCents += tx.grossCents
+    discountsCents += tx.discountsCents
+    refundsCents += tx.refundedCents
+    taxCents += tx.taxCents
+    serviceChargeCents += tx.serviceChargeCents
+  }
+  const orderCount = transactions.length
+  const netSalesCents = grossSalesCents - refundsCents
+  const summary: SalesSummary = {
+    grossSalesCents, discountsCents, netSalesCents, refundsCents, taxCents, serviceChargeCents,
+    orderCount, averageOrderValueCents: orderCount > 0 ? Math.round(netSalesCents / orderCount) : 0,
+  }
+
+  // Payment method breakdown
+  interface Bucket { paymentMethod: string; txKeys: Set<string>; grossCents: number; refundedCents: number }
+  const buckets = new Map<string, Bucket>()
+  const bucketFor = (method: string): Bucket => {
+    const current = buckets.get(method) ?? { paymentMethod: method, txKeys: new Set<string>(), grossCents: 0, refundedCents: 0 }
+    buckets.set(method, current)
+    return current
+  }
+  for (const tx of transactions) {
+    const key = `${tx.source}:${tx.id}`
+    if (tx.source === 'pos') {
+      const sale = includedPos.get(tx.id)
+      const rows = sale?.payments ?? []
+      if (rows.length > 0) {
+        for (const row of rows) {
+          const bucket = bucketFor(row.paymentMethod)
+          bucket.txKeys.add(key)
+          bucket.grossCents += row.amountCents
+        }
+      } else {
+        const bucket = bucketFor(tx.paymentMethod || 'other')
+        bucket.txKeys.add(key)
+        bucket.grossCents += tx.grossCents
+      }
+    } else {
+      const order = includedOrders.get(tx.id)
+      const rows = order?.payments ?? []
+      if (rows.length > 0) {
+        for (const row of rows) {
+          const bucket = bucketFor(row.paymentMethod)
+          bucket.txKeys.add(key)
+          bucket.grossCents += toCents(row.amount)
+        }
+      } else {
+        const bucket = bucketFor(tx.paymentMethod || 'cash')
+        bucket.txKeys.add(key)
+        bucket.grossCents += tx.grossCents
+      }
+    }
+  }
+  for (const refund of state.refunds) {
+    const txKey = refund.saleId !== null ? `pos:${refund.saleId}` : refund.orderId !== null ? `table:${refund.orderId}` : null
+    if (!txKey) continue
+    const included = refund.saleId !== null ? includedPos.has(refund.saleId) : refund.orderId !== null && includedOrders.has(refund.orderId)
+    if (!included) continue
+    const bucket = bucketFor(refund.refundPaymentMethod ?? refund.paymentMethod)
+    bucket.refundedCents += refund.amountCents
+  }
+  const paymentMethodBreakdown: PaymentMethodBreakdown[] = [...buckets.values()]
+    .map((bucket) => ({
+      paymentMethod: bucket.paymentMethod, orderCount: bucket.txKeys.size, grossCents: bucket.grossCents,
+      refundedCents: bucket.refundedCents, payoutCents: bucket.refundedCents, netCents: bucket.grossCents - bucket.refundedCents,
+    }))
+    .sort((a, b) => b.grossCents - a.grossCents)
+
+  // Cashier performance
+  const cashierMap = new Map<string, CashierPerformance>()
+  for (const tx of transactions) {
+    const key = tx.cashierUserId !== null ? `u:${tx.cashierUserId}` : `n:${tx.cashierName ?? 'Unknown'}`
+    const current = cashierMap.get(key) ?? {
+      cashierName: tx.cashierName ?? 'Unknown', cashierUserId: tx.cashierUserId, orderCount: 0, grossCents: 0, netCents: 0, refundedCents: 0,
+    }
+    current.orderCount += 1; current.grossCents += tx.grossCents; current.netCents += tx.netCents; current.refundedCents += tx.refundedCents
+    cashierMap.set(key, current)
+  }
+  const cashierPerformance = [...cashierMap.values()].sort((a, b) => b.grossCents - a.grossCents)
+
+  // Top products
+  const txByKey = new Map(transactions.map((tx) => [`${tx.source}:${tx.id}`, tx]))
+  const productMap = new Map<string | null, TopSellingProduct>()
+  for (const tx of transactions) {
+    if (tx.source === 'pos') {
+      const sale = includedPos.get(tx.id)
+      for (const line of sale?.lines ?? []) {
+        const key = line.productId ?? null
+        const current = productMap.get(key) ?? { productId: key, productName: line.name, quantitySold: 0, grossCents: 0, netCents: 0 }
+        current.quantitySold += line.quantity
+        current.grossCents += line.lineTotalCents
+        current.netCents += tx.grossCents > 0 ? Math.round((line.lineTotalCents * (tx.grossCents - tx.refundedCents)) / tx.grossCents) : line.lineTotalCents
+        productMap.set(key, current)
+      }
+    } else {
+      const order = includedOrders.get(tx.id)
+      for (const line of order?.lines ?? []) {
+        const rawProductId = (line as unknown as { productId?: number | null }).productId
+        const key = rawProductId !== null && rawProductId !== undefined ? String(rawProductId) : null
+        const lineGross = toCents(line.unitPrice) * line.quantity
+        const current = productMap.get(key) ?? { productId: key, productName: line.name, quantitySold: 0, grossCents: 0, netCents: 0 }
+        current.quantitySold += line.quantity
+        current.grossCents += lineGross
+        current.netCents += tx.grossCents > 0 ? Math.round((lineGross * (tx.grossCents - tx.refundedCents)) / tx.grossCents) : lineGross
+        productMap.set(key, current)
+      }
+    }
+  }
+  void txByKey
+  const topSellingProducts = [...productMap.values()]
+    .sort((a, b) => b.quantitySold - a.quantitySold)
+    .slice(0, 20)
+    .map((product) => ({ ...product }))
+
+  // Category performance
+  const menu = readMenuState()
+  const categoryNameById = new Map(menu.categories.map((category) => [category.id, category.name]))
+  const productCategoryById = new Map(menu.products.map((product) => [product.id, product.categoryId]))
+  const categoryMap = new Map<number, CategoryPerformance>()
+  for (const product of productMap.values()) {
+    if (product.productId === null) continue
+    const parsed = Number(product.productId)
+    if (!Number.isInteger(parsed)) continue
+    const categoryId = productCategoryById.get(parsed)
+    if (categoryId === undefined) continue
+    const current = categoryMap.get(categoryId) ?? {
+      categoryId, categoryName: categoryNameById.get(categoryId) ?? 'Unknown', quantitySold: 0, grossCents: 0, netCents: 0,
+    }
+    current.quantitySold += product.quantitySold
+    current.grossCents += product.grossCents
+    current.netCents += product.netCents
+    categoryMap.set(categoryId, current)
+  }
+  const categoryPerformance = [...categoryMap.values()].sort((a, b) => b.grossCents - a.grossCents).slice(0, 20)
+
+  // Daily trend
+  const dailyMap = new Map<string, DailySalesTrend>()
+  for (const tx of transactions) {
+    const date = colomboDateKey(tx.createdAt)
+    if (!date) continue
+    const current = dailyMap.get(date) ?? { date, grossCents: 0, netCents: 0, orderCount: 0 }
+    current.grossCents += tx.grossCents
+    current.netCents += tx.netCents
+    current.orderCount += 1
+    dailyMap.set(date, current)
+  }
+  const dailySalesTrend = [...dailyMap.values()].sort((a, b) => a.date.localeCompare(b.date))
+
+  // Branch performance
+  const branchMap = new Map<number, BranchPerformance>()
+  for (const tx of transactions) {
+    const bid = tx.branchId ?? 0
+    const branch = MOCK_BRANCHES.find((item) => item.id === bid)
+    const current = branchMap.get(bid) ?? {
+      branchId: bid, branchName: branch?.name ?? 'Unknown', branchCode: branch?.code ?? null,
+      orderCount: 0, grossCents: 0, netCents: 0, refundedCents: 0,
+    }
+    current.orderCount += 1; current.grossCents += tx.grossCents; current.netCents += tx.netCents; current.refundedCents += tx.refundedCents
+    branchMap.set(bid, current)
+  }
+  const branchPerformance = [...branchMap.values()].sort((a, b) => b.grossCents - a.grossCents)
+
+  return {
+    summary, paymentMethodBreakdown, cashierPerformance, topSellingProducts, categoryPerformance,
+    dailySalesTrend, branchPerformance,
+    transactions: transactions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+  }
+}
+
+function parseIdempotency(value: unknown): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') mockFail('Idempotency key must be text.')
+  const key = value.trim()
+  const bad = Array.from(key).some((char) => {
+    const code = char.charCodeAt(0)
+    return code < 32 || code === 127
+  })
+  if (key.length === 0 || key.length > 200 || bad) {
+    mockFail('Idempotency key must be 1-200 printable characters.')
+  }
+  return key
+}
+
+function integerIdOrNull(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
+  const id = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(id) || id <= 0) mockFail('A valid id is required.')
+  return id
+}
+
+function parseWholeCents(value: unknown, label: string): number {
+  const cents = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(cents) || cents < 0) {
+    mockFail(`${label} must be a whole number of cents >= 0.`)
+  }
+  return cents
+}
+
+function parseShiftId(value: unknown): number {
+  const id = typeof value === 'number' ? value : Number(value)
+  if (!Number.isInteger(id) || id <= 0) mockFail('A valid shift id is required.')
+  return id
+}
+
+function makeFakeBarcode(saleId: number): string {
+  return `BILL-${Date.now().toString(36).toUpperCase()}-${saleId}`
+}
+
+// ── POS sale mock ──────────────────────────────────────────────────────────
+const MOCK_PAYMENT_METHODS = ['cash', 'card', 'lanka-qr'] as const
+const MOCK_PAYOUT_METHODS = ['cash', 'card', 'lanka-qr', 'other'] as const
+const MOCK_MAX_SPLIT_PAYMENTS = 10
+const MOCK_IDEMPOTENCY_CONFLICT_SALE =
+  'This sale was already submitted with different details. Please start a new sale.'
+const MOCK_IDEMPOTENCY_CONFLICT_REFUND =
+  'This refund was already submitted with different details. Please start a new refund.'
+
+function mockAsString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !value.trim()) mockFail(`${label} is required.`)
+  return value.trim()
+}
+
+function mockAsNumber(value: unknown, label: string): number {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(parsed)) mockFail(`${label} must be a number.`)
+  return parsed
+}
+
+interface MockPosLine {
+  productId: string | null
+  name: string
+  unitPriceCents: number
+  quantity: number
+  modifiers: string[]
+  lineTotalCents: number
+}
+
+interface MockPosPayment {
+  paymentMethod: string
+  amountCents: number
+  paymentReference: string | null
+}
+
+interface MockSaleRequest {
+  orderType: string
+  paymentMethod: string
+  paymentReference: string | null
+  terminalId: string | null
+  note: string | null
+  screenTotal: number
+  tenderedAmount: number | null
+  payments: MockPosPayment[] | null
+  lines: MockPosLine[]
+}
+
+function parseMockSalePayments(value: unknown): MockPosPayment[] | null {
+  if (value === undefined || value === null) return null
+  if (!Array.isArray(value) || value.length === 0) mockFail('Split payments must be a non-empty list.')
+  if (value.length > MOCK_MAX_SPLIT_PAYMENTS) {
+    mockFail(`A sale can have at most ${MOCK_MAX_SPLIT_PAYMENTS} payment entries.`)
+  }
+  return value.map((raw) => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) mockFail('Invalid payment entry.')
+    const entry = raw as Record<string, unknown>
+    const method = mockAsString(entry.paymentMethod, 'Payment method')
+    if (!(MOCK_PAYMENT_METHODS as readonly string[]).includes(method)) mockFail('Unsupported payment method.')
+    const amount = round2(mockAsNumber(entry.amount, 'Payment amount'))
+    if (amount <= 0) mockFail('Each payment amount must be greater than zero.')
+    const amountCents = toCents(amount)
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) mockFail('Payment amount is out of range.')
+    const paymentReference =
+      typeof entry.paymentReference === 'string' && entry.paymentReference.trim()
+        ? entry.paymentReference.trim()
+        : null
+    return { paymentMethod: method, amountCents, paymentReference }
+  })
+}
+
+function parseMockSaleRequest(input: Record<string, unknown>): MockSaleRequest {
+  const orderType = mockAsString(input.orderType, 'Order type')
+  const payments = parseMockSalePayments(input.payments)
+  let paymentMethod: string
+  if (payments === null) {
+    paymentMethod = mockAsString(input.paymentMethod, 'Payment method')
+    if (!(MOCK_PAYMENT_METHODS as readonly string[]).includes(paymentMethod)) {
+      mockFail('Unsupported payment method.')
+    }
+  } else {
+    const distinct = [...new Set(payments.map((payment) => payment.paymentMethod))]
+    paymentMethod = distinct.length === 1 ? distinct[0]! : 'split'
+  }
+  const rawReference =
+    typeof input.paymentReference === 'string' && input.paymentReference.trim()
+      ? input.paymentReference.trim()
+      : null
+  const paymentReference =
+    rawReference ?? (payments !== null && payments.length === 1 ? payments[0]!.paymentReference : null)
+  const terminalId =
+    typeof input.terminalId === 'string' && input.terminalId.trim() ? input.terminalId.trim() : null
+  const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim() : null
+  if (!Array.isArray(input.lines) || input.lines.length === 0) mockFail('Sale must have at least one line.')
+  const lines: MockPosLine[] = input.lines.map((raw) => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) mockFail('Invalid sale line.')
+    const line = raw as Record<string, unknown>
+    const name = mockAsString(line.name, 'Line name')
+    const unitPrice = round2(mockAsNumber(line.unitPrice, 'Line unit price'))
+    const quantity = Math.trunc(mockAsNumber(line.quantity, 'Line quantity'))
+    if (unitPrice < 0) mockFail('Line unit price cannot be negative.')
+    if (quantity <= 0) mockFail('Line quantity must be greater than zero.')
+    const unitPriceCents = toCents(unitPrice)
+    if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(unitPriceCents)) {
+      mockFail('Line amount is out of range.')
+    }
+    const modifiers = Array.isArray(line.modifiers)
+      ? line.modifiers.filter(
+          (modifier): modifier is string => typeof modifier === 'string' && modifier.trim().length > 0,
+        )
+      : []
+    const productId =
+      typeof line.productId === 'string' && line.productId.trim() ? line.productId.trim() : null
+    const lineTotalCents = unitPriceCents * quantity
+    if (!Number.isSafeInteger(lineTotalCents)) mockFail('Line amount is out of range.')
+    return { productId, name, unitPriceCents, quantity, modifiers, lineTotalCents }
+  })
+  const screenTotal = round2(mockAsNumber(input.total, 'Total'))
+  const tenderedAmount =
+    input.tenderedAmount === undefined || input.tenderedAmount === null
+      ? null
+      : round2(mockAsNumber(input.tenderedAmount, 'Tendered amount'))
+  return {
+    orderType,
+    paymentMethod,
+    paymentReference,
+    terminalId,
+    note,
+    screenTotal,
+    tenderedAmount,
+    payments,
+    lines,
+  }
+}
+
+function createMockPosSale(actor: MockActor, input: unknown): PosSaleRecord {
+  requireActorPermission(actor, 'pos.access')
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) mockFail('Invalid sale payload.')
+  const payload = input as Record<string, unknown>
+  const requestedKey = parseIdempotency(payload.idempotencyKey)
+  const request = parseMockSaleRequest(payload)
+  const branchId = resolveWriteBranch(actor)
+  const fingerprint = hashMock({
+    actorUserId: actor.userId,
+    branchId,
+    orderType: request.orderType,
+    paymentMethod: request.paymentMethod,
+    paymentReference: request.paymentReference,
+    terminalId: request.terminalId,
+    note: request.note,
+    screenTotal: request.screenTotal,
+    tenderedAmount: request.tenderedAmount,
+    payments: request.payments,
+    lines: request.lines,
+  })
+  const state = readFinance()
+  if (requestedKey !== null) {
+    const existing = state.posSales.find((sale) => sale.idempotencyKey === requestedKey)
+    if (existing) {
+      assertActorBranchAccess(actor, existing.branchId)
+      if (existing.fingerprint !== fingerprint) mockFail(MOCK_IDEMPOTENCY_CONFLICT_SALE)
+      return toPosPublic(existing)
+    }
+  }
+
+  const menu = readMenuState()
+  const lines = request.lines.map((line) => {
+    let modifiers = line.modifiers
+    if (line.productId !== null) {
+      const product = menu.products.find((item) => item.uid === line.productId)
+      if (!product) mockFail('A menu item in this sale no longer exists.')
+      if (product.isArchived || product.isSoldOut) {
+        mockFail(`"${product.name}" is not available for sale right now.`)
+      }
+      if (line.unitPriceCents !== toCents(product.effectivePrice ?? product.price)) {
+        mockFail(`The price of "${product.name}" has changed. Please review the bill.`)
+      }
+      if (product.modifiers.length > 0 && modifiers.length === 0) modifiers = product.modifiers.slice(0, 1)
+    }
+    return { ...line, modifiers }
+  })
+  const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0)
+  const serviceChargeCents = Math.round((subtotalCents * 10) / 100)
+  const taxCents = Math.round((subtotalCents * 8) / 100)
+  const discountCents = 0
+  const totalCents = subtotalCents + serviceChargeCents + taxCents - discountCents
+  if (toCents(request.screenTotal) !== totalCents) {
+    mockFail('The total has changed. Please review the bill.')
+  }
+  if (totalCents <= 0) mockFail('Total must be greater than zero.')
+
+  const paymentRows: MockPosPayment[] =
+    request.payments ?? [
+      {
+        paymentMethod: request.paymentMethod,
+        amountCents: totalCents,
+        paymentReference: request.paymentReference,
+      },
+    ]
+  if (request.payments !== null) {
+    const sumCents = paymentRows.reduce((sum, payment) => sum + payment.amountCents, 0)
+    if (sumCents !== totalCents) mockFail('Payment amounts must add up to the total payable.')
+  }
+  const cashCents = paymentRows
+    .filter((payment) => payment.paymentMethod === 'cash')
+    .reduce((sum, payment) => sum + payment.amountCents, 0)
+  const hasCash = cashCents > 0
+
+  const activeShift = findOpenShift(state, actor.userId, branchId)
+  if (hasCash && !activeShift) mockFail('Open a cashier shift before taking a cash payment.')
+  const shiftId = activeShift?.id ?? null
+
+  const totalRupees = fromCents(totalCents)
+  const tenderedAmount = request.tenderedAmount ?? (request.paymentMethod === 'cash' ? 0 : totalRupees)
+  if (toCents(tenderedAmount) < totalCents) {
+    mockFail(
+      request.paymentMethod === 'cash'
+        ? 'Cash tendered is less than total payable.'
+        : 'Tendered amount is less than total payable.',
+    )
+  }
+  const tenderedCents = toCents(tenderedAmount)
+  if (!Number.isSafeInteger(tenderedCents)) mockFail('Tendered amount is out of range.')
+  const changeRupees =
+    request.paymentMethod === 'cash' || hasCash
+      ? round2(Math.max(0, tenderedAmount - totalRupees))
+      : 0
+
+  const id = state.nextPosId++
+  const now = new Date()
+  const createdAt = now.toISOString()
+  const receiptNo = `POS-${colomboDateKey(createdAt).replace(/-/g, '')}-${String(100000 + id).slice(-6)}`
+  const sale: StoredPosSale = {
+    id,
+    receiptNo,
+    barcode: makeFakeBarcode(id),
+    orderType: request.orderType,
+    paymentMethod: request.paymentMethod,
+    paymentStatus: 'paid',
+    subtotalCents,
+    serviceChargeCents,
+    taxCents,
+    discountCents,
+    totalCents,
+    tenderedCents,
+    changeCents: toCents(changeRupees),
+    paymentReference: request.paymentReference,
+    terminalId: request.terminalId,
+    cashierUserId: actor.userId,
+    cashierName: actor.fullName || actor.username,
+    branchId,
+    shiftId,
+    createdAt,
+    idempotencyKey: requestedKey ?? `mock-${createdAt}-${id}`,
+    fingerprint,
+    payments: paymentRows.map((payment, index) => ({
+      id: id * 10 + index,
+      paymentMethod: payment.paymentMethod,
+      amountCents: payment.amountCents,
+      paymentReference: payment.paymentReference,
+      createdAt,
+    })),
+    lines,
+  }
+  state.posSales.push(sale)
+  if (shiftId !== null && cashCents > 0) {
+    appendMovement(state, {
+      shiftId,
+      movementType: 'sale_deposit',
+      amountCents: cashCents,
+      sourceType: 'pos_sale',
+      sourceId: String(id),
+      reason: `POS sale ${receiptNo}`,
+      createdBy: actor.userId,
+    })
+  }
+  writeFinance(state)
+  return toPosPublic(sale)
+}
+
+function listMockPosSales(actor: MockActor, limitInput?: unknown): PosSaleRecord[] {
+  requireActorPermission(actor, 'pos.access')
+  const limit =
+    typeof limitInput === 'number' && Number.isInteger(limitInput) && limitInput > 0
+      ? Math.min(limitInput, 500)
+      : 100
+  const state = readFinance()
+  const accessible = actorAccessibleBranchIds(actor)
+  return state.posSales
+    .filter((sale) => accessible === null || accessible.includes(sale.branchId))
+    .sort((a, b) => b.id - a.id)
+    .slice(0, limit)
+    .map(toPosPublic)
+}
+
+function getMockPosSale(actor: MockActor, idInput: unknown): PosSaleRecord {
+  requireActorPermission(actor, 'pos.access')
+  const id = typeof idInput === 'number' ? idInput : Number(idInput)
+  if (!Number.isInteger(id) || id <= 0) mockFail('A valid sale id is required.')
+  const sale = readFinance().posSales.find((item) => item.id === id)
+  if (!sale) mockFail('POS sale not found.')
+  assertActorBranchAccess(actor, sale.branchId)
+  return toPosPublic(sale)
+}
+
+// ── Refund mock ────────────────────────────────────────────────────────────
+function mockRefundFingerprint(
+  actorId: number,
+  input: {
+    saleId: number | null
+    orderId: number | null
+    amount: unknown
+    reason: string
+    refundPaymentMethod: string | null
+    payoutShiftId: number | null
+  },
+): string {
+  return hashMock({
+    actorUserId: actorId,
+    saleId: input.saleId,
+    orderId: input.orderId,
+    amount:
+      input.amount === undefined || input.amount === null
+        ? null
+        : typeof input.amount === 'number'
+          ? input.amount
+          : Number(input.amount),
+    reason: input.reason,
+    refundPaymentMethod: input.refundPaymentMethod,
+    payoutShiftId: input.payoutShiftId,
+  })
+}
+
+function createMockRefund(actor: MockActor, inputValue: unknown): RefundRecord {
+  requireActorPermission(actor, 'refunds.issue')
+  if (!inputValue || typeof inputValue !== 'object' || Array.isArray(inputValue)) {
+    mockFail('Refund details are required.')
+  }
+  const input = inputValue as Record<string, unknown>
+  const saleId = integerIdOrNull(input.saleId)
+  const orderId = integerIdOrNull(input.orderId)
+  if ((saleId === null) === (orderId === null)) mockFail('Refund either a POS sale or a table order.')
+  if (typeof input.reason !== 'string' || input.reason.trim().length < 3) {
+    mockFail('A refund reason is required.')
+  }
+  const reason = input.reason.trim().slice(0, 500)
+  const refundPaymentMethodInput =
+    typeof input.refundPaymentMethod === 'string' && input.refundPaymentMethod.trim()
+      ? input.refundPaymentMethod.trim()
+      : null
+  if (
+    refundPaymentMethodInput !== null &&
+    !(MOCK_PAYOUT_METHODS as readonly string[]).includes(refundPaymentMethodInput)
+  ) {
+    mockFail('Refund payment method must be cash, card, lanka-qr or other.')
+  }
+  const payoutShiftIdInput = integerIdOrNull(input.payoutShiftId)
+  const idempotencyKey = parseIdempotency(input.idempotencyKey)
+  const fingerprint = mockRefundFingerprint(actor.userId, {
+    saleId,
+    orderId,
+    amount: input.amount,
+    reason,
+    refundPaymentMethod: refundPaymentMethodInput,
+    payoutShiftId: payoutShiftIdInput,
+  })
+
+  const state = readFinance()
+  if (idempotencyKey !== null) {
+    const existing = state.refunds.find((refund) => refund.idempotencyKey === idempotencyKey)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) mockFail(MOCK_IDEMPOTENCY_CONFLICT_REFUND)
+      assertActorBranchAccess(actor, existing.branchId)
+      return toRefundPublic(existing)
+    }
+  }
+
+  const snapshot = readTablesSnapshot()
+  let paidCents = 0
+  let alreadyRefunded = 0
+  let receiptNo: string | null = null
+  let paymentMethod: string
+  let refundPaymentMethod: string | null = refundPaymentMethodInput
+  let sourceBranchId: number | null = null
+  let allowedMethods: string[] = []
+  let isSplitSource = false
+  let saleRecord: StoredPosSale | undefined
+  let orderRecord: TableOrderRecord | undefined
+
+  if (saleId !== null) {
+    const sale = state.posSales.find((item) => item.id === saleId)
+    if (!sale) mockFail('POS sale not found.')
+    assertActorBranchAccess(actor, sale.branchId)
+    saleRecord = sale
+    receiptNo = sale.receiptNo
+    sourceBranchId = sale.branchId
+    const rows = sale.payments
+    const methods = rows.length > 0 ? [...new Set(rows.map((row) => row.paymentMethod))] : [sale.paymentMethod]
+    allowedMethods = methods
+    paymentMethod = methods.length > 1 || sale.paymentMethod === 'split' ? 'split' : (methods[0] ?? sale.paymentMethod)
+    isSplitSource = paymentMethod === 'split' || methods.length > 1
+    paidCents = sale.totalCents
+    alreadyRefunded = state.refunds
+      .filter((refund) => refund.saleId === saleId)
+      .reduce((sum, refund) => sum + refund.amountCents, 0)
+  } else {
+    const order = snapshot.orders.find((item) => item.id === orderId)
+    if (!order) mockFail('Table order not found.')
+    const branchId = state.branchByOrder[order.id] ?? 1
+    assertActorBranchAccess(actor, branchId)
+    orderRecord = order
+    receiptNo = order.orderNo
+    sourceBranchId = branchId
+    const rows = order.payments ?? []
+    const methods = rows.length > 0 ? [...new Set(rows.map((row) => row.paymentMethod))] : order.paymentMethod ? [order.paymentMethod] : []
+    allowedMethods = methods
+    paymentMethod = methods.length > 1 ? 'split' : (methods[0] ?? order.paymentMethod ?? 'cash')
+    isSplitSource = paymentMethod === 'split' || methods.length > 1
+    if (rows.length > 0) {
+      paidCents = rows.reduce((sum, row) => sum + toCents(row.amount), 0)
+    } else {
+      if (order.paymentStatus !== 'paid' && order.paymentStatus !== 'refunded') {
+        mockFail('Only a paid order can be refunded.')
+      }
+      paidCents =
+        order.lines.reduce((sum, line) => sum + toCents(line.unitPrice) * line.quantity, 0) +
+        toCents(order.serviceCharge) +
+        toCents(order.taxAmount) -
+        toCents(order.discountAmount)
+    }
+    if (paidCents <= 0) mockFail('This order has no captured payment to refund.')
+    alreadyRefunded = state.refunds
+      .filter((refund) => refund.orderId === orderId)
+      .reduce((sum, refund) => sum + refund.amountCents, 0)
+  }
+
+  if (refundPaymentMethod === null) {
+    if (isSplitSource || allowedMethods.length > 1) {
+      mockFail('This bill was paid with more than one method. Choose the refund payout method.')
+    }
+    refundPaymentMethod = allowedMethods[0] ?? paymentMethod ?? 'cash'
+  }
+  if (!(MOCK_PAYOUT_METHODS as readonly string[]).includes(refundPaymentMethod)) {
+    mockFail('Refund payment method must be cash, card, lanka-qr or other.')
+  }
+
+  const remaining = paidCents - alreadyRefunded
+  if (remaining <= 0) mockFail('This bill has already been fully refunded.')
+  const requested =
+    input.amount === undefined
+      ? remaining / 100
+      : typeof input.amount === 'number'
+        ? input.amount
+        : Number(input.amount)
+  if (!Number.isFinite(requested) || requested <= 0) mockFail('Enter a refund amount greater than zero.')
+  const amountCents = Math.round(requested * 100)
+  if (!Number.isSafeInteger(amountCents)) mockFail('Enter a valid refund amount.')
+  if (amountCents > remaining) {
+    mockFail(`The refund cannot be more than the remaining ${(remaining / 100).toFixed(2)}.`)
+  }
+
+  let payoutShiftId: number | null = null
+  let supervisorPayout = false
+  if (refundPaymentMethod === 'cash') {
+    const manager = actor.isManager
+    const ownActiveShift = findOpenShift(state, actor.userId, sourceBranchId)
+    if (payoutShiftIdInput !== null) {
+      const target = state.shifts.find((shift) => shift.id === payoutShiftIdInput)
+      if (!target) mockFail('Payout shift was not found.')
+      if (!manager && target.id !== ownActiveShift?.id) {
+        mockFail('You can only pay out cash from your own open shift.')
+      }
+      assertActorBranchAccess(actor, target.branchId)
+      if (target.status !== 'open') mockFail('Cash refunds cannot be paid out from a closed shift.')
+      if (target.branchId !== sourceBranchId) mockFail('The payout shift belongs to a different branch.')
+      payoutShiftId = target.id
+      if (manager && target.id !== ownActiveShift?.id) supervisorPayout = true
+    } else if (ownActiveShift) {
+      payoutShiftId = ownActiveShift.id
+    } else if (manager) {
+      supervisorPayout = true
+    } else {
+      mockFail('Open a cashier shift before issuing a cash refund.')
+    }
+  }
+
+  const refund: StoredRefund = {
+    id: state.nextRefundId++,
+    saleId,
+    orderId,
+    receiptNo,
+    amountCents,
+    paymentMethod,
+    refundPaymentMethod,
+    reason,
+    createdBy: actor.userId,
+    createdByName: actor.fullName || actor.username,
+    branchId: sourceBranchId,
+    shiftId: payoutShiftId,
+    supervisorPayout,
+    idempotencyKey,
+    fingerprint,
+    createdAt: new Date().toISOString(),
+  }
+  state.refunds.push(refund)
+
+  if (refundPaymentMethod === 'cash' && payoutShiftId !== null) {
+    appendMovement(state, {
+      shiftId: payoutShiftId,
+      movementType: 'refund_payout',
+      amountCents,
+      sourceType: 'refund',
+      sourceId: String(refund.id),
+      reason: `Refund ${receiptNo ?? ''}: ${reason}`.trim(),
+      createdBy: actor.userId,
+    })
+  }
+
+  if (amountCents === remaining) {
+    if (saleRecord) {
+      saleRecord.paymentStatus = 'refunded'
+    } else if (orderRecord) {
+      orderRecord.paymentStatus = 'refunded'
+      writeTablesSnapshot(snapshot)
+    }
+  }
+  writeFinance(state)
+  return toRefundPublic(refund)
+}
+
+function listMockRefunds(
+  actor: MockActor,
+  filter?: { saleId?: unknown; orderId?: unknown } | null,
+): RefundRecord[] {
+  requireActorPermission(actor, 'refunds.issue')
+  const source = filter && typeof filter === 'object' ? filter : {}
+  const saleId = integerIdOrNull(source.saleId)
+  const orderId = integerIdOrNull(source.orderId)
+  const accessible = actorAccessibleBranchIds(actor)
+  const inScope = (refund: StoredRefund): boolean =>
+    accessible === null || (refund.branchId !== null && accessible.includes(refund.branchId))
+  const state = readFinance()
+  if (saleId !== null) {
+    return state.refunds
+      .filter((refund) => refund.saleId === saleId && inScope(refund))
+      .sort((a, b) => b.id - a.id)
+      .map(toRefundPublic)
+  }
+  if (orderId !== null) {
+    return state.refunds
+      .filter((refund) => refund.orderId === orderId && inScope(refund))
+      .sort((a, b) => b.id - a.id)
+      .map(toRefundPublic)
+  }
+  return state.refunds
+    .filter(inScope)
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 200)
+    .map(toRefundPublic)
+}
+
+// ── Cash shift mock ────────────────────────────────────────────────────────
+const MOCK_BASE_MOVEMENT_TYPES = new Set(['cash_in', 'cash_out', 'float_top_up'])
+const MOCK_MANAGER_MOVEMENT_TYPES = new Set(['cash_in', 'cash_out', 'float_top_up', 'adjustment'])
+
+function mockInputObject(input: unknown): Record<string, unknown> {
+  return input && typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {}
+}
+
+function requireShiftOrCashView(actor: MockActor): void {
+  requireActorAnyPermission(actor, ['shifts.view', 'cash.view'])
+}
+
+function mockOpenShift(actor: MockActor, inputValue: unknown): CashShiftRecord {
+  requireActorPermission(actor, 'shifts.manage')
+  const input = mockInputObject(inputValue)
+  const opening = parseWholeCents(input.openingCashCents, 'Opening cash')
+  const branchId = resolveFinancialBranch(actor, input.branchId)
+  assertActorBranchAccess(actor, branchId)
+  const state = readFinance()
+  if (state.shifts.some((shift) => shift.cashierUserId === actor.userId && shift.branchId === branchId && shift.status === 'open')) {
+    mockFail('This cashier already has an open shift on this branch. Close it first.')
+  }
+  state.shiftCounter += 1
+  const shift: CashShiftRecord = {
+    id: state.nextShiftId++,
+    shiftNo: `SHIFT-${String(state.shiftCounter).padStart(6, '0')}`,
+    cashierUserId: actor.userId,
+    cashierName: actor.fullName || actor.username,
+    branchId,
+    status: 'open',
+    openedAt: new Date().toISOString(),
+    closedAt: null,
+    openingCashCents: opening,
+    expectedCashCents: opening,
+    actualCashCents: null,
+    discrepancyCents: null,
+    closedBy: null,
+    closeNote: null,
+    reviewStatus: 'pending',
+    reviewedBy: null,
+    reviewedAt: null,
+    reviewNote: null,
+  }
+  state.shifts.push(shift)
+  writeFinance(state)
+  return { ...shift }
+}
+
+function closeMockShiftRecord(
+  actor: MockActor,
+  state: MockFinanceState,
+  shift: CashShiftRecord,
+  actual: number,
+  note: string | undefined,
+): CashShiftRecord {
+  if (shift.status !== 'open') mockFail('This shift is already closed.')
+  const expected = shift.openingCashCents + shiftMovements(state, shift.id).reduce((sum, movement) => sum + movement.amountCents, 0)
+  const discrepancy = actual - expected
+  shift.status = 'closed'
+  shift.closedAt = new Date().toISOString()
+  shift.expectedCashCents = expected
+  shift.actualCashCents = actual
+  shift.discrepancyCents = discrepancy
+  shift.closedBy = actor.userId
+  shift.closeNote = note ?? null
+  return { ...shift }
+}
+
+function mockCloseShift(actor: MockActor, inputValue: unknown): CashShiftRecord {
+  requireActorPermission(actor, 'shifts.manage')
+  const input = mockInputObject(inputValue)
+  const actual = parseWholeCents(input.actualCashCents, 'Actual cash')
+  const branchId = resolveFinancialBranch(actor, input.branchId)
+  assertActorBranchAccess(actor, branchId)
+  const state = readFinance()
+  const shift = state.shifts
+    .filter((item) => item.cashierUserId === actor.userId && item.branchId === branchId && item.status === 'open')
+    .sort((a, b) => b.openedAt.localeCompare(a.openedAt) || b.id - a.id)[0]
+  if (!shift) mockFail('No open shift found for this cashier on this branch.')
+  const note = typeof input.note === 'string' ? input.note : undefined
+  const result = closeMockShiftRecord(actor, state, shift, actual, note)
+  writeFinance(state)
+  return result
+}
+
+function mockCloseShiftById(actor: MockActor, inputValue: unknown): CashShiftRecord {
+  requireActorPermission(actor, 'shifts.manage')
+  if (!actor.isManager) mockFail('Only a manager can close another cashier’s shift.')
+  const input = mockInputObject(inputValue)
+  const shiftId = parseShiftId(input.shiftId)
+  const actual = parseWholeCents(input.actualCashCents, 'Actual cash')
+  const state = readFinance()
+  const shift = state.shifts.find((item) => item.id === shiftId)
+  if (!shift) mockFail('Shift was not found.')
+  assertActorBranchAccess(actor, shift.branchId)
+  const note = typeof input.note === 'string' ? input.note : undefined
+  const result = closeMockShiftRecord(actor, state, shift, actual, note)
+  writeFinance(state)
+  return result
+}
+
+function mockReviewShift(actor: MockActor, inputValue: unknown): CashShiftRecord {
+  requireActorPermission(actor, 'shifts.review')
+  if (!actor.isManager) mockFail('Only a manager can review a shift discrepancy.')
+  const input = mockInputObject(inputValue)
+  const shiftId = parseShiftId(input.shiftId)
+  const status = String(input.reviewStatus ?? '')
+  if (!['pending', 'accepted', 'resolved'].includes(status)) {
+    mockFail('Review status must be pending, accepted or resolved.')
+  }
+  const state = readFinance()
+  const shift = state.shifts.find((item) => item.id === shiftId)
+  if (!shift) mockFail('Shift was not found.')
+  assertActorBranchAccess(actor, shift.branchId)
+  if (shift.status !== 'closed') mockFail('Open shifts cannot be reviewed before closure.')
+  shift.reviewStatus = status as CashShiftRecord['reviewStatus']
+  shift.reviewedBy = actor.userId
+  shift.reviewedAt = new Date().toISOString()
+  shift.reviewNote = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : null
+  writeFinance(state)
+  return { ...shift }
+}
+
+function mockGetActiveShift(actor: MockActor, branchIdInput?: unknown): CashShiftRecord | null {
+  requireShiftOrCashView(actor)
+  const branchId = resolveFinancialBranch(actor, branchIdInput)
+  const state = readFinance()
+  const shift = state.shifts
+    .filter((item) => item.cashierUserId === actor.userId && item.branchId === branchId && item.status === 'open')
+    .sort((a, b) => b.openedAt.localeCompare(a.openedAt) || b.id - a.id)[0]
+  return shift ? { ...shift } : null
+}
+
+function mockGetShift(actor: MockActor, shiftIdInput: unknown): CashShiftRecord | null {
+  requireShiftOrCashView(actor)
+  const shiftId = parseShiftId(shiftIdInput)
+  const shift = readFinance().shifts.find((item) => item.id === shiftId)
+  if (!shift) return null
+  assertShiftViewAccess(actor, shift)
+  return { ...shift }
+}
+
+function mockListShifts(actor: MockActor, branchIdInput?: unknown): CashShiftRecord[] {
+  requireShiftOrCashView(actor)
+  const state = readFinance()
+  const accessible = actorAccessibleBranchIds(actor)
+  const requested =
+    branchIdInput === undefined || branchIdInput === null || branchIdInput === ''
+      ? null
+      : Number(branchIdInput)
+  if (requested !== null) {
+    if (!Number.isInteger(requested) || requested <= 0) mockFail('A valid branch id is required.')
+    assertActorBranchAccess(actor, requested)
+  }
+  return state.shifts
+    .filter((shift) => {
+      if (accessible !== null && !accessible.includes(shift.branchId)) return false
+      if (requested !== null && shift.branchId !== requested) return false
+      if (!actor.isManager && shift.cashierUserId !== actor.userId) return false
+      return true
+    })
+    .sort((a, b) => b.openedAt.localeCompare(a.openedAt) || b.id - a.id)
+    .map((shift) => ({ ...shift }))
+}
+
+function mockRecordCashMovement(actor: MockActor, inputValue: unknown): CashMovementRecord {
+  requireActorPermission(actor, 'cash.manage')
+  const input = mockInputObject(inputValue)
+  const shiftId = parseShiftId(input.shiftId)
+  const movementType = String(input.movementType ?? '')
+  const manager = actor.isManager
+  const allowed = manager ? MOCK_MANAGER_MOVEMENT_TYPES : MOCK_BASE_MOVEMENT_TYPES
+  if (!allowed.has(movementType)) {
+    mockFail(
+      manager
+        ? 'Movement type must be cash_in, cash_out, float_top_up or adjustment.'
+        : 'Movement type must be cash_in, cash_out or float_top_up.',
+    )
+  }
+  const rawAmount = typeof input.amountCents === 'number' ? input.amountCents : Number(input.amountCents)
+  if (!Number.isInteger(rawAmount) || rawAmount === 0) {
+    mockFail('Amount must be a non-zero whole number of cents.')
+  }
+  if (movementType !== 'adjustment' && rawAmount < 0) {
+    mockFail('Amount must be a positive whole number of cents.')
+  }
+  const sourceType =
+    typeof input.sourceType === 'string' && input.sourceType.trim() ? input.sourceType.trim() : null
+  const sourceId =
+    typeof input.sourceId === 'string' && input.sourceId.trim() ? input.sourceId.trim() : null
+  if (sourceType !== null && SYSTEM_MOVEMENT_SOURCES.has(sourceType)) {
+    mockFail('System cash movement sources cannot be recorded manually.')
+  }
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
+  if (!reason) mockFail('A reason is required for every cash movement.')
+  const state = readFinance()
+  const shift = state.shifts.find((item) => item.id === shiftId)
+  if (!shift) mockFail('Shift was not found.')
+  assertActorBranchAccess(actor, shift.branchId)
+  if (!manager && shift.cashierUserId !== actor.userId) {
+    mockFail('You can only record movements on your own shift.')
+  }
+  if (shift.status !== 'open') mockFail('Cash movements cannot be recorded on a closed shift.')
+  const movement = appendMovement(state, {
+    shiftId,
+    movementType,
+    amountCents: rawAmount,
+    sourceType,
+    sourceId,
+    reason,
+    createdBy: actor.userId,
+  })
+  writeFinance(state)
+  return { ...movement }
+}
+
+function mockGetShiftCashSummary(actor: MockActor, shiftIdInput: unknown): ShiftCashSummary {
+  requireShiftOrCashView(actor)
+  const shiftId = parseShiftId(shiftIdInput)
+  const state = readFinance()
+  const shift = state.shifts.find((item) => item.id === shiftId)
+  if (!shift) mockFail('Shift was not found.')
+  assertShiftViewAccess(actor, shift)
+  return summarizeShift(state, shift)
+}
+
+function mockExpectedCashForShift(shiftIdInput: unknown): number {
+  const shiftId = parseShiftId(shiftIdInput)
+  const state = readFinance()
+  const shift = state.shifts.find((item) => item.id === shiftId)
+  if (!shift) mockFail('Shift was not found.')
+  return shift.openingCashCents + shiftMovements(state, shiftId).reduce((sum, movement) => sum + movement.amountCents, 0)
+}
+
 export const browserMock: ElectronApi = {
   auth: {
     async hashPolicy() {
@@ -624,30 +2590,8 @@ export const browserMock: ElectronApi = {
         username: input.username,
         fullName: input.fullName,
         roles: ['owner'],
-        permissions: [
-          'dashboard.view',
-          'pos.access',
-          'orders.view',
-          'tables.view',
-          'tables.manage',
-          'tables.operate',
-          'tables.assign_waiter',
-          'tables.modify_others',
-          'reservations.manage',
-          'billing.reopen',
-          'billing.print',
-          'kitchen.view',
-          'menu.view',
-          'inventory.view',
-          'suppliers.view',
-          'customers.view',
-          'cash.view',
-          'reports.view',
-          'users.view',
-          'users.manage',
-          'settings.view',
-          'features.manage',
-        ],
+        permissions: [...OWNER_PERMISSIONS],
+        branchIds: [],
       }
       writeUsers([
         {
@@ -669,13 +2613,7 @@ export const browserMock: ElectronApi = {
         (u) => u.username === username && u.password === password && u.isActive,
       )
       if (!user) return fail('Invalid username or password.')
-      const identity: AuthIdentity = {
-        userId: user.id,
-        username: user.username,
-        fullName: user.fullName,
-        roles: user.roles,
-        permissions: user.permissions,
-      }
+      const identity = identityFromUser(user)
       const token = makeToken()
       const sessions = readSessions()
       sessions[token] = identity
@@ -694,7 +2632,13 @@ export const browserMock: ElectronApi = {
       const sessions = readSessions()
       const identity = sessions[token]
       if (!identity) return fail('Session expired.')
-      return ok(identity)
+      const user = readUsers().find((item) => item.id === identity.userId)
+      const refreshed = user ? identityFromUser(user) : identity
+      if (user) {
+        sessions[token] = refreshed
+        writeSessions(sessions)
+      }
+      return ok(refreshed)
     },
 
     async listUsers() {
@@ -791,13 +2735,7 @@ export const browserMock: ElectronApi = {
     async loginPin(userId, pin) {
       const user = readUsers().find((u) => u.id === userId && u.isActive)
       if (!user || !user.pin || user.pin !== pin) return fail('Invalid PIN.')
-      const identity: AuthIdentity = {
-        userId: user.id,
-        username: user.username,
-        fullName: user.fullName,
-        roles: user.roles,
-        permissions: user.permissions,
-      }
+      const identity = identityFromUser(user)
       const token = makeToken()
       const sessions = readSessions()
       sessions[token] = identity
@@ -1086,6 +3024,7 @@ export const browserMock: ElectronApi = {
         { key: 'staff', name: 'Staff Directory', classification: 'OPTIONAL' as const, enabled: true, dependencies: ['dashboard'] },
         { key: 'inventory', name: 'Inventory', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
         { key: 'reports_analytics', name: 'Reports & Analytics', classification: 'OPTIONAL' as const, enabled: true, dependencies: [] },
+        { key: 'cash_management', name: 'Cash Management', classification: 'OPTIONAL' as const, enabled: true, dependencies: ['dashboard'] },
         { key: 'settings', name: 'Settings', classification: 'CORE' as const, enabled: true, dependencies: [] },
         { key: 'rbac', name: 'Roles & Permissions', classification: 'CORE' as const, enabled: true, dependencies: [] },
       ])
@@ -1111,6 +3050,11 @@ export const browserMock: ElectronApi = {
         'security.pinLoginUserId': 0,
         'kitchen.warnMinutes': 5,
         'kitchen.lateMinutes': 15,
+        'billing.serviceChargeEnabled': true,
+        'billing.serviceChargeRate': 10,
+        'billing.taxEnabled': true,
+        'billing.taxRate': 8,
+        'billing.cashRounding': 'none',
       })
     },
     async update() {
@@ -1679,89 +3623,23 @@ export const browserMock: ElectronApi = {
     },
   },
   pos: {
-    async createSale(_token: string, input: unknown) {
-      const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
-      const lines = Array.isArray(payload.lines) ? payload.lines as Array<Record<string, unknown>> : []
-      const total = typeof payload.total === 'number' ? payload.total : 0
-      const tendered = typeof payload.tenderedAmount === 'number' ? payload.tenderedAmount : total
-      const now = new Date()
-      const receiptNo = `POS-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getTime()).slice(-6)}`
-      const barcode = `BILL-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getTime()).slice(-6)}${Math.floor(Math.random() * 9000) + 1000}`
-      const splitInput = Array.isArray(payload.payments)
-        ? (payload.payments as Array<Record<string, unknown>>).map((entry, index) => ({
-            id: Date.now() + index,
-            paymentMethod: String(entry.paymentMethod ?? 'cash'),
-            amount: Number(entry.amount) || 0,
-            paymentReference: typeof entry.paymentReference === 'string' ? entry.paymentReference : null,
-            createdAt: now.toISOString(),
-          }))
-        : [{
-            id: Date.now(),
-            paymentMethod: String(payload.paymentMethod ?? 'cash'),
-            amount: total,
-            paymentReference: typeof payload.paymentReference === 'string' ? payload.paymentReference : null,
-            createdAt: now.toISOString(),
-          }]
-      const distinctSplitMethods = [...new Set(splitInput.map((entry) => entry.paymentMethod))]
-      return ok({
-        id: Date.now(),
-        receiptNo,
-        barcode,
-        orderType: String(payload.orderType ?? 'dine-in'),
-        paymentMethod: splitInput.length > 1 && distinctSplitMethods.length > 1
-          ? 'split'
-          : String(payload.paymentMethod ?? 'cash'),
-        paymentStatus: 'paid',
-        subtotal: typeof payload.subtotal === 'number' ? payload.subtotal : 0,
-        serviceCharge: typeof payload.serviceCharge === 'number' ? payload.serviceCharge : 0,
-        taxAmount: typeof payload.taxAmount === 'number' ? payload.taxAmount : 0,
-        discountAmount: typeof payload.discountAmount === 'number' ? payload.discountAmount : 0,
-        total,
-        tenderedAmount: tendered,
-        changeAmount: Math.max(0, tendered - total),
-        paymentReference: typeof payload.paymentReference === 'string' ? payload.paymentReference : null,
-        terminalId: typeof payload.terminalId === 'string' ? payload.terminalId : null,
-        cashierName: 'Browser Demo',
-        createdAt: now.toISOString(),
-        payments: splitInput,
-        lines: lines.map((l) => ({
-          name: String(l.name ?? ''),
-          unitPrice: typeof l.unitPrice === 'number' ? l.unitPrice : 0,
-          quantity: typeof l.quantity === 'number' ? l.quantity : 0,
-          modifiers: Array.isArray(l.modifiers) ? l.modifiers.filter((m): m is string => typeof m === 'string') : [],
-          lineTotal: (typeof l.unitPrice === 'number' ? l.unitPrice : 0) * (typeof l.quantity === 'number' ? l.quantity : 0),
-        })),
-      })
+    async createSale(token: string, input: unknown) {
+      return mockRun(() => createMockPosSale(resolveActor(token), input))
     },
-    async listSales() {
-      return ok([])
+    async listSales(token: string, limit?: number) {
+      return mockRun(() => listMockPosSales(resolveActor(token), limit))
     },
-    async getSale() {
-      return fail('POS sale not found.')
+    async getSale(token: string, id: number) {
+      return mockRun(() => getMockPosSale(resolveActor(token), id))
     },
   },
 
   refunds: {
-    async create(_token: string, input: unknown) {
-      const payload = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
-      return ok({
-        id: Date.now(),
-        saleId: typeof payload.saleId === 'number' ? payload.saleId : null,
-        orderId: typeof payload.orderId === 'number' ? payload.orderId : null,
-        receiptNo: null,
-        amount: Number(payload.amount) || 0,
-        paymentMethod: 'cash',
-        refundPaymentMethod: typeof payload.refundPaymentMethod === 'string' ? payload.refundPaymentMethod : null,
-        reason: String(payload.reason ?? ''),
-        createdBy: null,
-        createdByName: 'Demo',
-        shiftId: null,
-        supervisorPayout: false,
-        createdAt: new Date().toISOString(),
-      })
+    async create(token: string, input) {
+      return mockRun(() => createMockRefund(resolveActor(token), input))
     },
-    async list() {
-      return ok([])
+    async list(token: string, filter) {
+      return mockRun(() => listMockRefunds(resolveActor(token), filter))
     },
   },
 
@@ -2068,191 +3946,62 @@ export const browserMock: ElectronApi = {
   },
 
   reports: {
-    async sales(_token: string, _filter: unknown) {
-      return ok({
-        summary: {
-          grossSalesCents: 0,
-          discountsCents: 0,
-          netSalesCents: 0,
-          refundsCents: 0,
-          taxCents: 0,
-          serviceChargeCents: 0,
-          orderCount: 0,
-          averageOrderValueCents: 0,
-        },
-        paymentMethodBreakdown: [],
-        cashierPerformance: [],
-        topSellingProducts: [],
-        categoryPerformance: [],
-        dailySalesTrend: [],
-        branchPerformance: [],
-        transactions: [],
-      })
+    async sales(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter))
     },
-    async summary() {
-      return ok({
-        grossSalesCents: 0,
-        discountsCents: 0,
-        netSalesCents: 0,
-        refundsCents: 0,
-        taxCents: 0,
-        serviceChargeCents: 0,
-        orderCount: 0,
-        averageOrderValueCents: 0,
-      })
+    async summary(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).summary)
     },
-    async paymentMethods() {
-      return ok([])
+    async paymentMethods(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).paymentMethodBreakdown)
     },
-    async cashiers() {
-      return ok([])
+    async cashiers(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).cashierPerformance)
     },
-    async topProducts() {
-      return ok([])
+    async topProducts(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).topSellingProducts)
     },
-    async categories() {
-      return ok([])
+    async categories(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).categoryPerformance)
     },
-    async dailyTrend() {
-      return ok([])
+    async dailyTrend(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).dailySalesTrend)
     },
-    async branches() {
-      return ok([])
+    async branches(token: string, filter: unknown) {
+      return mockRun(() => buildMockReport(resolveActor(token), filter).branchPerformance)
     },
   },
 
   cash: {
-    async openShift(_token: string, input: any) {
-      return ok({
-        id: Date.now(),
-        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
-        cashierUserId: 1,
-        cashierName: 'Demo Cashier',
-        branchId: 1,
-        status: 'open',
-        openedAt: new Date().toISOString(),
-        closedAt: null,
-        openingCashCents: Number(input?.openingCashCents) || 0,
-        expectedCashCents: Number(input?.openingCashCents) || 0,
-        actualCashCents: null,
-        discrepancyCents: null,
-        closedBy: null,
-        closeNote: null,
-        reviewStatus: 'pending',
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewNote: null,
-      })
+    async openShift(token: string, input) {
+      return mockRun(() => mockOpenShift(resolveActor(token), input))
     },
-    async closeShift(_token: string, input: any) {
-      return ok({
-        id: Date.now(),
-        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
-        cashierUserId: 1,
-        cashierName: 'Demo Cashier',
-        branchId: 1,
-        status: 'closed',
-        openedAt: new Date().toISOString(),
-        closedAt: new Date().toISOString(),
-        openingCashCents: 0,
-        expectedCashCents: Number(input?.actualCashCents) || 0,
-        actualCashCents: Number(input?.actualCashCents) || 0,
-        discrepancyCents: 0,
-        closedBy: 1,
-        closeNote: typeof input?.note === 'string' ? input.note : null,
-        reviewStatus: 'pending',
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewNote: null,
-      })
+    async closeShift(token: string, input) {
+      return mockRun(() => mockCloseShift(resolveActor(token), input))
     },
-    async closeShiftById(_token: string, input: any) {
-      return ok({
-        id: typeof input?.shiftId === 'number' ? input.shiftId : Date.now(),
-        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
-        cashierUserId: 1,
-        cashierName: 'Demo Cashier',
-        branchId: 1,
-        status: 'closed',
-        openedAt: new Date().toISOString(),
-        closedAt: new Date().toISOString(),
-        openingCashCents: 0,
-        expectedCashCents: Number(input?.actualCashCents) || 0,
-        actualCashCents: Number(input?.actualCashCents) || 0,
-        discrepancyCents: 0,
-        closedBy: 1,
-        closeNote: typeof input?.note === 'string' ? input.note : null,
-        reviewStatus: 'pending',
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewNote: null,
-      })
+    async closeShiftById(token: string, input) {
+      return mockRun(() => mockCloseShiftById(resolveActor(token), input))
     },
-    async reviewShift(_token: string, input: any) {
-      return ok({
-        id: typeof input?.shiftId === 'number' ? input.shiftId : Date.now(),
-        shiftNo: `SHIFT-${String(Date.now()).slice(-6)}`,
-        cashierUserId: 1,
-        cashierName: 'Demo Cashier',
-        branchId: 1,
-        status: 'closed',
-        openedAt: new Date().toISOString(),
-        closedAt: new Date().toISOString(),
-        openingCashCents: 0,
-        expectedCashCents: 0,
-        actualCashCents: 0,
-        discrepancyCents: 0,
-        closedBy: 1,
-        closeNote: null,
-        reviewStatus: typeof input?.reviewStatus === 'string' ? input.reviewStatus : 'pending',
-        reviewedBy: 1,
-        reviewedAt: new Date().toISOString(),
-        reviewNote: typeof input?.note === 'string' ? input.note : null,
-      })
+    async reviewShift(token: string, input) {
+      return mockRun(() => mockReviewShift(resolveActor(token), input))
     },
-    async getActiveShift() {
-      return ok(null)
+    async getActiveShift(token: string, branchId?: number) {
+      return mockRun(() => mockGetActiveShift(resolveActor(token), branchId))
     },
-    async getShift() {
-      return ok(null)
+    async getShift(token: string, shiftId: number) {
+      return mockRun(() => mockGetShift(resolveActor(token), shiftId))
     },
-    async listShifts() {
-      return ok([])
+    async listShifts(token: string, branchId?: number) {
+      return mockRun(() => mockListShifts(resolveActor(token), branchId))
     },
-    async recordCashMovement(_token: string, input: any) {
-      return ok({
-        id: Date.now(),
-        shiftId: typeof input?.shiftId === 'number' ? input.shiftId : 0,
-        movementType: String(input?.movementType ?? 'adjustment'),
-        amountCents: Number(input?.amountCents) || 0,
-        balanceAfterCents: Number(input?.amountCents) || 0,
-        sourceType: typeof input?.sourceType === 'string' ? input.sourceType : null,
-        sourceId: typeof input?.sourceId === 'string' ? input.sourceId : null,
-        reason: typeof input?.reason === 'string' ? input.reason : '',
-        createdBy: 1,
-        createdAt: new Date().toISOString(),
-      })
+    async recordCashMovement(token: string, input) {
+      return mockRun(() => mockRecordCashMovement(resolveActor(token), input))
     },
-    async getShiftCashSummary() {
-      return ok({
-        shift: null,
-        openingCashCents: 0,
-        cashSalesCents: 0,
-        cashPosSalesCents: 0,
-        cashTableSalesCents: 0,
-        cashInCents: 0,
-        floatTopUpCents: 0,
-        cashOutCents: 0,
-        refundPayoutCents: 0,
-        adjustmentsCents: 0,
-        expectedCashCents: 0,
-        actualCashCents: null,
-        discrepancyCents: null,
-        movementCount: 0,
-      })
+    async getShiftCashSummary(token: string, shiftId: number) {
+      return mockRun(() => mockGetShiftCashSummary(resolveActor(token), shiftId))
     },
-    async expectedCashForShift() {
-      return ok(0)
+    async expectedCashForShift(_token: string, shiftId: number) {
+      return mockRun(() => mockExpectedCashForShift(shiftId))
     },
   },
 }

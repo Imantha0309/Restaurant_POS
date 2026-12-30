@@ -36,6 +36,10 @@ const StaffPage = lazy(() => import('../staff/StaffPage').then((m) => ({ default
 const KitchenPage = lazy(() => import('../kitchen/KitchenPage').then((m) => ({ default: m.KitchenPage })))
 const EmployeesPage = lazy(() => import('../employees/EmployeesPage').then((m) => ({ default: m.EmployeesPage })))
 const RolesPage = lazy(() => import('../roles/RolesPage').then((m) => ({ default: m.RolesPage })))
+const SalesPage = lazy(() => import('../sales/SalesPage').then((m) => ({ default: m.SalesPage })))
+const PaymentsPage = lazy(() => import('../payments/PaymentsPage').then((m) => ({ default: m.PaymentsPage })))
+const ShiftsPage = lazy(() => import('../shifts/ShiftsPage').then((m) => ({ default: m.ShiftsPage })))
+const CashPage = lazy(() => import('../cash/CashPage').then((m) => ({ default: m.CashPage })))
 
 /** Screens that need a feature flag and a permission. */
 const GATES: Partial<Record<AppView, { feature: string; permission: string; label: string }>> = {
@@ -48,6 +52,10 @@ const GATES: Partial<Record<AppView, { feature: string; permission: string; labe
   staff: { feature: 'staff', permission: 'staff.view', label: 'Staff' },
   kitchen: { feature: 'kitchen_kot', permission: 'kitchen.view', label: 'Kitchen Display' },
   reports: { feature: 'reports_analytics', permission: 'reports.view', label: 'Reports & Analytics' },
+  sales: { feature: 'reports_analytics', permission: 'reports.view', label: 'Sales & Transactions' },
+  payments: { feature: 'cash_management', permission: 'cash.view', label: 'Payments' },
+  shifts: { feature: 'cash_management', permission: 'shifts.view', label: 'Shift Management' },
+  cash: { feature: 'cash_management', permission: 'cash.view', label: 'Cash Management' },
   settings: { feature: 'settings', permission: 'settings.view', label: 'Settings' },
   employees: { feature: 'rbac', permission: 'users.view', label: 'Employees' },
   roles: { feature: 'rbac', permission: 'roles.view', label: 'Roles & Permissions' },
@@ -267,6 +275,10 @@ export function AppShell({ auth }: { auth: AuthState }) {
   const inventoryPage = gated('inventory', <InventoryPage token={token} identity={identity} />)
   const staffPage = gated('staff', <StaffPage token={token} identity={identity} />)
   const reportsPage = gated('reports', <ReportsPage token={token} identity={identity} />)
+  const salesPage = gated('sales', <SalesPage token={token} identity={identity} />)
+  const paymentsPage = gated('payments', <PaymentsPage token={token} identity={identity} />)
+  const shiftsPage = gated('shifts', <ShiftsPage token={token} identity={identity} />)
+  const cashPage = gated('cash', <CashPage token={token} identity={identity} />)
   const kitchenPage = gated(
     'kitchen',
     <KitchenPage
@@ -359,6 +371,10 @@ export function AppShell({ auth }: { auth: AuthState }) {
                 <Route path="/staff" element={staffPage} />
                 <Route path="/kitchen" element={kitchenPage} />
                 <Route path="/reports" element={reportsPage} />
+                <Route path="/sales" element={salesPage} />
+                <Route path="/payments" element={paymentsPage} />
+                <Route path="/shifts" element={shiftsPage} />
+                <Route path="/cash" element={cashPage} />
                 <Route path="/delivery-orders" element={deliveryOrdersPage} />
                 <Route path="/settings" element={settingsPage} />
                 <Route path="/employees" element={employeesPage} />
