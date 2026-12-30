@@ -38,7 +38,7 @@ export function MenuSearch({
           className={`voice-button${voiceActive ? ' is-active' : ''}`}
           onClick={onVoiceToggle}
           aria-pressed={voiceActive}
-          title="Voice Order (demo)"
+          title="Voice Order"
         >
           <PosIcon name="mic" size={16} />
           <span>Voice Order</span>

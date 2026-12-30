@@ -5,6 +5,7 @@ import type { Product } from '../types'
 
 interface ProductOptionsDialogProps {
   product: Product
+  initialSelection?: LineSelection
   onClose: () => void
   onConfirm: (selection: LineSelection) => void
 }
@@ -13,9 +14,28 @@ function formatPrice(value: number): string {
   return `LKR ${value.toFixed(2)}`
 }
 
-export function ProductOptionsDialog({ product, onClose, onConfirm }: ProductOptionsDialogProps) {
-  const [variantId, setVariantId] = useState<number | undefined>(product.sizes[0]?.id)
-  const [choiceIds, setChoiceIds] = useState<Set<number>>(() => new Set())
+export function ProductOptionsDialog({
+  product,
+  initialSelection,
+  onClose,
+  onConfirm,
+}: ProductOptionsDialogProps) {
+  const [variantId, setVariantId] = useState<number | undefined>(() => {
+    const initialVariant = initialSelection?.variantId
+    if (initialVariant !== undefined && product.sizes.some((size) => size.id === initialVariant)) {
+      return initialVariant
+    }
+    return initialSelection ? undefined : product.sizes[0]?.id
+  })
+  const [choiceIds, setChoiceIds] = useState<Set<number>>(() => {
+    if (!initialSelection) return new Set()
+    const validChoiceIds = new Set(
+      product.optionGroups.flatMap((group) => group.choices.map((choice) => choice.id)),
+    )
+    return new Set(
+      initialSelection.optionChoiceIds.filter((choiceId) => validChoiceIds.has(choiceId)),
+    )
+  })
 
   const variant = product.sizes.find((size) => size.id === variantId)
   const chosenChoices = product.optionGroups.flatMap((group) =>
@@ -25,10 +45,12 @@ export function ProductOptionsDialog({ product, onClose, onConfirm }: ProductOpt
     product.price +
     (variant?.priceDelta ?? 0) +
     chosenChoices.reduce((sum, choice) => sum + choice.priceDelta, 0)
-  const incomplete = product.optionGroups.some((group) => {
-    const count = group.choices.filter((choice) => choiceIds.has(choice.id)).length
-    return count < group.minSelect || count > group.maxSelect
-  })
+  const incomplete =
+    (product.sizes.length > 0 && variantId === undefined) ||
+    product.optionGroups.some((group) => {
+      const count = group.choices.filter((choice) => choiceIds.has(choice.id)).length
+      return count < group.minSelect || count > group.maxSelect
+    })
 
   const toggleChoice = (choiceId: number) => {
     setChoiceIds((current) => {
@@ -125,7 +147,15 @@ export function ProductOptionsDialog({ product, onClose, onConfirm }: ProductOpt
             type="button"
             className="pos-dialog-btn primary"
             disabled={incomplete}
-            onClick={() => onConfirm({ variantId, optionChoiceIds: [...choiceIds] })}
+            onClick={() =>
+              onConfirm({
+                variantId,
+                optionChoiceIds: [...choiceIds],
+                ...(initialSelection?.modifiers !== undefined
+                  ? { modifiers: initialSelection.modifiers }
+                  : {}),
+              })
+            }
           >
             Add · {formatPrice(unitPrice)}
           </button>

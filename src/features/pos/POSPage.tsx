@@ -21,6 +21,7 @@ import {
   QRScanDialog,
   QuickServe,
   useDeliveryPlatformSelection,
+  VoiceOrderDialog,
 } from './components'
 import { CheckoutDialog, type CheckoutPayload } from './components/CheckoutDialog'
 import { ProductOptionsDialog } from './components/ProductOptionsDialog'
@@ -36,6 +37,7 @@ import {
   type PendingSalePayload,
 } from './pending-checkout'
 import { usePosOrder } from './hooks/usePosOrder'
+import type { AddProductInput } from './hooks/usePosOrder'
 import { usePosUi } from './hooks/usePosUi'
 import { useProductCatalog } from './hooks/useProductCatalog'
 import type { CategoryKey, HeldOrder, Product, QuickServeItem } from './types'
@@ -107,7 +109,6 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     [products],
   )
   const searchRef = useRef<HTMLInputElement>(null)
-  const recognitionRef = useRef<{ stop: () => void } | null>(null)
   const checkoutSubmissionRef = useRef<{ key: string; signature: string } | null>(null)
   const setOrderType = ui.setOrderType
   const addQuickServe = order.addQuickServe
@@ -115,6 +116,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
 
   const [heldOrders, setHeldOrders] = useState<HeldOrder[]>(readHeldOrders)
   const [choosingProduct, setChoosingProduct] = useState<Product | null>(null)
+  const [voiceOrderOpen, setVoiceOrderOpen] = useState(false)
   const [sentLineIds, setSentLineIds] = useState<Set<string>>(() => new Set())
   const [recallOpen, setRecallOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
@@ -149,57 +151,16 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     [products, ui.activeChip, ui.category, search],
   )
 
-  const stopVoice = () => {
-    recognitionRef.current?.stop()
-    recognitionRef.current = null
-    ui.setVoiceActive(false)
+  const handleVoiceOrderConfirm = (items: AddProductInput[]) => {
+    order.addProducts(items)
+    const totalItems = items.reduce((sum, item) => sum + (item.quantity ?? 1), 0)
+    setNotice(
+      totalItems === 1
+        ? 'Added 1 item from voice order'
+        : `Added ${totalItems} items from voice order`,
+    )
+    setVoiceOrderOpen(false)
   }
-
-  const handleVoiceToggle = () => {
-    if (ui.voiceActive) {
-      stopVoice()
-      return
-    }
-
-    const SpeechRecognitionCtor =
-      (window as Window & { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition ??
-      (window as Window & { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition
-
-    if (!SpeechRecognitionCtor) {
-      setNotice('Voice search is not supported in this browser.')
-      return
-    }
-
-    const recognition = new SpeechRecognitionCtor()
-    recognition.lang = 'en-US'
-    recognition.interimResults = false
-    recognition.maxAlternatives = 1
-    recognition.onresult = (event: { results?: ArrayLike<ArrayLike<{ transcript?: string }>> }) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim()
-      if (transcript) {
-        ui.setSearch(transcript)
-        setNotice(`Voice search: "${transcript}"`)
-      }
-    }
-    recognition.onerror = () => {
-      setNotice('Voice search could not capture audio.')
-      stopVoice()
-    }
-    recognition.onend = () => {
-      recognitionRef.current = null
-      ui.setVoiceActive(false)
-    }
-    recognitionRef.current = recognition
-    ui.setVoiceActive(true)
-    try {
-      recognition.start()
-    } catch {
-      setNotice('Unable to start voice search.')
-      stopVoice()
-    }
-  }
-
-
 
   // Stable, so memoised product cards skip re-rendering on cart changes and typing.
   const addProduct = order.addProduct
@@ -488,8 +449,8 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
           <MenuSearch
             value={ui.search}
             onChange={ui.setSearch}
-            voiceActive={ui.voiceActive}
-            onVoiceToggle={handleVoiceToggle}
+            voiceActive={voiceOrderOpen}
+            onVoiceToggle={() => setVoiceOrderOpen(true)}
             inputRef={searchRef}
           />
         </header>
@@ -685,6 +646,14 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
               order.addProduct(choosingProduct, selection)
               setChoosingProduct(null)
             }}
+          />
+        ) : null}
+
+        {voiceOrderOpen ? (
+          <VoiceOrderDialog
+            products={products}
+            onClose={() => setVoiceOrderOpen(false)}
+            onConfirm={handleVoiceOrderConfirm}
           />
         ) : null}
 
