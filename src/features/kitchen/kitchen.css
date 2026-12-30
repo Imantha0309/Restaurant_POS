@@ -32,8 +32,8 @@
 
 .kds-page-eyebrow {
   display: block;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -135,9 +135,9 @@
 }
 
 .kds-filter-group button.is-active {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .kds-soldout-button {
@@ -159,8 +159,8 @@
   flex-direction: column;
   gap: 2px;
   padding: 14px 20px;
-  background: var(--kds-danger);
-  color: var(--on-primary);
+  background: var(--danger);
+  color: var(--on-danger);
   font-size: 18px;
 }
 
@@ -171,10 +171,10 @@
 
 .kds-notice-bar {
   padding: 8px 20px;
-  background: var(--accent-soft);
+  background: var(--primary-soft);
   color: var(--text);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .kds-board {
@@ -308,8 +308,8 @@
 }
 
 .kds-timer small {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--kds-ready);
 }
@@ -347,10 +347,10 @@
 .kds-allergy {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--kds-danger);
-  color: var(--on-primary);
+  background: var(--danger);
+  color: var(--on-danger);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.06em;
 }
 
@@ -410,8 +410,8 @@
 .kds-badge {
   padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.04em;
 }
 
@@ -462,18 +462,18 @@
 }
 
 .kds-action.is-new {
-  background: var(--kds-new);
+  background: var(--primary);
   color: var(--on-primary);
 }
 
 .kds-action.is-preparing {
-  background: var(--kds-preparing);
-  color: var(--on-primary);
+  background: var(--warning);
+  color: var(--on-danger);
 }
 
 .kds-action.is-ready {
-  background: var(--kds-ready);
-  color: var(--on-primary);
+  background: var(--success);
+  color: var(--on-danger);
 }
 
 .kds-action:disabled {
@@ -523,7 +523,7 @@
   border-radius: 12px;
   background: var(--kds-card);
   color: var(--kds-text);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-popover);
   font-size: 15px;
   font-weight: 600;
 }
@@ -628,9 +628,9 @@
   border-radius: 999px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
   text-transform: uppercase;
 }
 
@@ -664,5 +664,13 @@
   }
   .kds-column {
     max-height: 60vh;
+  }
+  .kds-action {
+    min-height: 64px;
+  }
+  .kds-toolbar-button,
+  .kds-filter-group button,
+  .kds-soldout-button {
+    min-height: 44px;
   }
 }

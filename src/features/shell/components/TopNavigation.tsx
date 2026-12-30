@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { AppIcon } from '../../../components/common/AppIcon'
 import { ThemeToggle } from '../../../components/common/ThemeToggle'
 import type { AuthIdentity, SyncStatus } from '../../../types/electron-api'
+import { primaryRoleLabel, roleKeyFor } from '../../auth/access'
 import { settingString } from '../hooks/useAppSettings'
 import type { DeviceStatuses } from '../hooks/useDeviceStatus'
 import { SEARCH_ITEMS } from '../navigation'
@@ -55,10 +56,7 @@ const isOnline = () => navigator.onLine
 
 function roleLabel(identity: AuthIdentity | null): string {
   if (!identity) return 'Demo session'
-  const role = identity.roles[0] ?? 'staff'
-  return role
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (character) => character.toUpperCase())
+  return primaryRoleLabel(identity.roles)
 }
 
 function initials(name: string): string {
@@ -459,11 +457,12 @@ export function TopNavigation({
           <button
             type="button"
             className="shell-profile-button"
+            data-role={roleKeyFor(identity?.roles ?? []) || undefined}
             onClick={() => toggle('profile')}
             aria-expanded={openPanel === 'profile'}
             title="User profile"
           >
-            <span className="shell-avatar">{initials(userName)}</span>
+            <span className="shell-avatar" aria-hidden="true">{initials(userName)}</span>
             <span className="shell-profile-copy">
               <strong>{userName}</strong>
               <small>{roleLabel(identity)}</small>
@@ -472,8 +471,11 @@ export function TopNavigation({
           </button>
           {openPanel === 'profile' ? (
             <div className="shell-dropdown shell-profile-dropdown">
-              <div className="shell-profile-summary">
-                <span className="shell-avatar">{initials(userName)}</span>
+              <div
+                className="shell-profile-summary"
+                data-role={roleKeyFor(identity?.roles ?? []) || undefined}
+              >
+                <span className="shell-avatar" aria-hidden="true">{initials(userName)}</span>
                 <div>
                   <strong>{userName}</strong>
                   <span>{roleLabel(identity)}</span>

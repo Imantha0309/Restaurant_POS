@@ -1,87 +1,163 @@
+/* ============================================================
+   LankaServe RMS — Petrol & Brass design system
+   Tokens first, legacy aliases mapped so every module keeps working.
+   ============================================================ */
+
 :root {
-  /* Typography — one sans-serif across the app. */
+  /* Typography */
   --font-heading: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --text-xs: 0.75rem;   /* 12px */
+  --text-sm: 0.8125rem; /* 13px */
+  --text-md: 0.875rem;  /* 14px */
+  --text-base: 1rem;    /* 16px */
+  --text-lg: 1.25rem;   /* 20px */
+  --text-xl: 1.5rem;    /* 24px */
+  --text-2xl: 2rem;     /* 32px */
 
-  /* Semantic design tokens — Light theme. */
-  --bg: #F3EEE7;
-  --surface: #FFFDFC;
-  --surface-alt: #EFE7DE;
-  --border: #DDD1C3;
-  --primary: #8B6A4B;
-  --primary-hover: #7A5C40;
-  --accent: #B8925A;
-  --accent-hover: #A8834D;
-  --accent-text: #2E241B;
-  --on-primary: #FFF9F3;
-  --on-accent: #2E241B;
-  --price: #8A6420;
-  --text: #2B2621;
-  --text-muted: #645C54;
-  --text-faint: #8A827A;
-  --success: #1F7A4D;
-  --warning: #B87400;
-  --danger: #C24133;
-  --info: #2468A8;
-  --shadow: 0 4px 16px rgba(43, 38, 33, 0.06);
-  --glow: 0 6px 18px rgba(139, 106, 75, 0.18);
-  --sidebar: #CBB38F;
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
 
-  /* Derived tokens keep component rules semantic. */
-  --chrome-text: #2B2621;
-  --chrome-muted: rgba(43, 38, 33, 0.72);
-  --chrome-faint: rgba(43, 38, 33, 0.52);
-  --chrome-line: rgba(43, 38, 33, 0.12);
-  --chrome-hover: rgba(43, 38, 33, 0.07);
+  /* Radius scale */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Core palette — Petrol & Brass, light theme */
+  --bg: #F2F5F5;
+  --surface: #FFFFFF;
+  --surface-alt: #E8EEEE;
+  --surface-strong: #DCE6E6;
+  --border: #D4DEDE;
+  --border-strong: #B6C7C8;
+  --text: #152326;
+  --text-muted: #4F6266;
+  --text-faint: #61757A;
+  --primary: #0D5C6B;
+  --primary-hover: #0A4A56;
+  --primary-soft: #D9ECEF;
+  --primary-softer: #EAF4F6;
+  --on-primary: #FFFFFF;
+  --primary-contrast: #FFFFFF;
+  --on-primary-soft: rgba(255, 255, 255, 0.18);
+  --accent: #B7791F;
+  --accent-hover: #A46915;
+  --accent-text: #1E1300;
+  --accent-soft: #F5E8D2;
+  --on-accent: #1E1300;
+  --price: #8A5A12;
+  --sidebar: #0C2E35;
+
+  /* Functional colours — light */
+  --success: #177A54;
+  --success-soft: #DDF2E9;
+  --completed: #177A54;
+  --completed-soft: #DDF2E9;
+  --warning: #9A5B00;
+  --warning-soft: #FCEBD1;
+  --danger: #B73846;
+  --danger-soft: #FBE3E7;
+  --on-danger: #FFFFFF;
+  --danger-contrast: #FFFFFF;
+  --error: #B73846;
+  --info: #2C63C4;
+  --info-soft: #E2EBFA;
+  --pending: #6A4FC7;
+  --pending-soft: #ECE7FA;
+  --preparing: #9A4F05;
+  --preparing-soft: #FCE8D5;
+  --cancelled: #5F6D73;
+  --cancelled-soft: #E8ECEE;
+  --payment: var(--primary);
+  --payment-soft: var(--primary-soft);
+
+  /* Shadows — minimal; popovers and modals only */
+  --shadow: 0 1px 2px rgba(16, 38, 43, 0.06);
+  --glow: 0 2px 8px rgba(13, 92, 107, 0.14);
+  --shadow-xs: 0 1px 2px rgba(16, 38, 43, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 38, 43, 0.08);
+  --shadow-card: 0 1px 2px rgba(16, 38, 43, 0.05);
+  --shadow-raised: 0 2px 8px rgba(16, 38, 43, 0.08);
+  --shadow-popover: 0 10px 28px rgba(8, 24, 28, 0.16);
+  --shadow-modal: 0 20px 56px rgba(5, 20, 24, 0.26);
+  --shadow-md: var(--shadow-raised);
+  --shadow-lg: var(--shadow-popover);
+  --shadow-topnav: none;
+  --surface-hover: var(--surface-alt);
+  --muted: var(--text-muted);
+
+  /* Derived compatibility tokens */
+  --chrome-text: #152326;
+  --chrome-muted: rgba(21, 35, 38, 0.72);
+  --chrome-faint: rgba(21, 35, 38, 0.56);
+  --chrome-line: rgba(21, 35, 38, 0.12);
+  --chrome-hover: rgba(21, 35, 38, 0.06);
   --chrome-active: var(--primary);
   --chrome-active-text: var(--on-primary);
-  --primary-soft: rgba(139, 106, 75, 0.12);
-  --primary-softer: rgba(139, 106, 75, 0.08);
-  --accent-soft: rgba(184, 146, 90, 0.16);
-  --success-soft: rgba(31, 122, 77, 0.12);
-  --danger-soft: rgba(194, 65, 51, 0.12);
-  --warning-soft: rgba(184, 116, 0, 0.14);
-  --info-soft: rgba(36, 104, 168, 0.12);
-  --on-primary-soft: rgba(255, 249, 243, 0.18);
-  --overlay-scrim: rgba(32, 28, 24, 0.42);
+  --overlay-scrim: rgba(8, 22, 26, 0.48);
 
-  /* Shell semantic tokens. */
-  --shell-bg: #CBB38F;
-  --shell-bg-soft: #C1A77F;
-  --shell-border: rgba(43, 38, 33, 0.12);
-  --shell-text: #2B2621;
-  --shell-muted: rgba(43, 38, 33, 0.66);
-  --shell-icon: rgba(43, 38, 33, 0.72);
-  --shell-hover: rgba(43, 38, 33, 0.08);
-  --shell-active: var(--primary);
-  --shell-active-text: var(--on-primary);
-  --shell-tooltip-bg: #2B2621;
-  --shell-tooltip-text: #FFF9F3;
+  /* Shell chrome — dark petrol sidebar in every theme */
+  --shell-bg: #0C2E35;
+  --shell-bg-soft: #113A42;
+  --shell-border: rgba(255, 255, 255, 0.09);
+  --shell-text: #EAF3F4;
+  --shell-muted: #9FB8BC;
+  --shell-icon: #B7CDD0;
+  --shell-hover: rgba(255, 255, 255, 0.07);
+  --shell-active: var(--role);
+  --shell-active-text: var(--role-on);
+  --shell-tooltip-bg: #081F25;
+  --shell-tooltip-text: #F2F7F7;
 
-  /* Compact layout tokens. */
-  --pos-control-h: clamp(2.5rem, 4.6vh, 2.75rem);
-  --pos-secondary-h: 2.5rem;
-  --pos-filter-h: clamp(2.5rem, 4.6vh, 2.75rem);
+  --nav-bg: var(--shell-bg);
+  --nav-bg-soft: var(--shell-bg-soft);
+  --nav-border: var(--shell-border);
+  --nav-separator: rgba(255, 255, 255, 0.08);
+  --nav-icon: var(--shell-icon);
+  --nav-icon-hover: #FFFFFF;
+  --nav-text: var(--shell-text);
+  --nav-muted: var(--shell-muted);
+  --nav-hover: var(--shell-hover);
+  --nav-active: var(--role);
+  --nav-active-hover: var(--role);
+  --nav-tooltip-bg: var(--shell-tooltip-bg);
+
+  /* Role default falls back to brand primary */
+  --role: var(--primary);
+  --role-soft: var(--primary-soft);
+  --role-on: var(--on-primary);
+
+  /* Compact layout tokens */
+  --pos-control-h: clamp(2.75rem, 4.8vh, 2.875rem);
+  --pos-secondary-h: 2.75rem;
+  --pos-filter-h: clamp(2.75rem, 4.8vh, 2.875rem);
   --pos-quick-h: clamp(3rem, 6.2vh, 3.5rem);
   --pos-status-h: 1.75rem;
-  --pos-card-img-h: clamp(5.25rem, 12.2vh, 6.875rem);
-  --pos-gap: clamp(0.3rem, 0.9vh, 0.5rem);
-  --pos-pad-x: clamp(0.625rem, 1.1vw, 1.25rem);
-  --pos-radius-sm: 0.625rem;
-  --pos-radius-md: 1rem;
-  --pos-radius-lg: 1.125rem;
-  --pos-tap: 2.75rem;
+  --pos-card-img-h: clamp(5.5rem, 13vh, 7.25rem);
+  --pos-gap: clamp(0.375rem, 0.9vh, 0.5rem);
+  --pos-pad-x: clamp(0.75rem, 1.2vw, 1.25rem);
+  --pos-radius-sm: 8px;
+  --pos-radius-md: 12px;
+  --pos-radius-lg: 14px;
+  --pos-tap: 44px;
 
-  /* POS aliases — App.css consumes only these semantic names. */
+  /* POS aliases — App.css consumes only these semantic names */
   --pos-bg: var(--bg);
   --pos-surface: var(--surface);
   --pos-surface-soft: var(--surface-alt);
   --pos-primary: var(--primary);
   --pos-primary-strong: var(--primary-hover);
   --pos-on-primary: var(--on-primary);
-  --pos-chrome: var(--sidebar);
+  --pos-chrome: var(--surface);
   --pos-chrome-strong: var(--primary-hover);
-  --pos-on-chrome: var(--chrome-text);
+  --pos-on-chrome: var(--text);
   --pos-accent: var(--accent);
   --pos-accent-strong: var(--accent-hover);
   --pos-on-accent: var(--on-accent);
@@ -93,21 +169,21 @@
   --pos-danger: var(--danger);
   --pos-warning: var(--warning);
   --pos-info: var(--info);
-  --pos-chrome-line: var(--chrome-line);
-  --pos-chrome-hover: var(--chrome-hover);
-  --pos-chrome-muted: var(--chrome-muted);
-  --pos-chrome-active-text: var(--chrome-active-text);
+  --pos-chrome-line: var(--border);
+  --pos-chrome-hover: var(--surface-alt);
+  --pos-chrome-muted: var(--text-muted);
+  --pos-chrome-active-text: var(--on-primary);
   --pos-primary-soft: var(--primary-soft);
   --pos-accent-soft: var(--accent-soft);
   --pos-success-soft: var(--success-soft);
   --pos-danger-soft: var(--danger-soft);
   --pos-on-primary-soft: var(--on-primary-soft);
-  --pos-shadow-sm: var(--shadow);
-  --pos-shadow-card: var(--shadow);
-  --pos-shadow-raised: var(--shadow);
-  --pos-glow: var(--glow);
+  --pos-shadow-sm: none;
+  --pos-shadow-card: var(--shadow-card);
+  --pos-shadow-raised: var(--shadow-raised);
+  --pos-glow: none;
 
-  /* Legacy aliases — keep existing routes/components working. */
+  /* Legacy aliases — keep existing routes and components working */
   --olive: var(--primary);
   --olive-deep: var(--bg);
   --olive-panel: var(--surface);
@@ -128,8 +204,6 @@
   --surface-card: var(--surface);
   --surface-secondary: var(--surface-alt);
   --text-secondary: var(--text-muted);
-  --error: var(--danger);
-
   --gold-soft: var(--accent-soft);
   --gold-line: var(--accent);
   --gold-glow: var(--accent-soft);
@@ -143,7 +217,7 @@
   --slate-soft: var(--surface-alt);
   --slate-badge: var(--surface-alt);
 
-  /* Table status aliases — shared by the floor plan and dashboard. */
+  /* Table status aliases */
   --table-available: var(--success);
   --table-occupied: var(--danger);
   --table-reserved: var(--warning);
@@ -153,24 +227,11 @@
   --table-reserved-soft: var(--warning-soft);
   --table-cleaning-soft: var(--info-soft);
 
-  /* Navigation / shell defaults (light). */
-  --nav-bg: var(--shell-bg);
-  --nav-bg-soft: var(--shell-bg-soft);
-  --nav-border: var(--shell-border);
-  --nav-separator: rgba(43, 38, 33, 0.1);
-  --nav-icon: var(--shell-icon);
-  --nav-icon-hover: var(--shell-text);
-  --nav-text: var(--shell-text);
-  --nav-muted: var(--shell-muted);
-  --nav-hover: var(--shell-hover);
-  --nav-active: var(--shell-active);
-  --nav-active-hover: var(--primary-hover);
-  --nav-tooltip-bg: var(--shell-tooltip-bg);
-
+  /* Flat gradient aliases — decorative gradients removed */
   --sidebar-gradient: var(--nav-bg);
   --topnav-gradient: var(--surface);
-  --card-gradient: linear-gradient(158deg, var(--surface), var(--surface-alt));
-  --panel-gradient: linear-gradient(160deg, var(--surface), var(--surface-alt));
+  --card-gradient: var(--surface);
+  --panel-gradient: var(--surface);
 
   --surface-input: var(--surface);
   --surface-input-strong: var(--surface);
@@ -181,8 +242,8 @@
   --surface-float: var(--surface);
   --surface-tooltip: var(--surface);
   --surface-modal: var(--surface);
-  --surface-on-gold: var(--on-primary-soft);
-  --border-on-gold: var(--chrome-line);
+  --surface-on-gold: var(--primary-soft);
+  --border-on-gold: var(--border);
 
   --chart-1: var(--primary);
   --chart-2: var(--accent);
@@ -195,14 +256,6 @@
   --row-divider: var(--border);
   --row-hover: var(--surface-alt);
 
-  --shadow-xs: var(--shadow);
-  --shadow-sm: var(--shadow);
-  --shadow-card: var(--shadow);
-  --shadow-raised: var(--shadow);
-  --shadow-popover: var(--shadow);
-  --shadow-modal: var(--shadow);
-  --shadow-topnav: var(--shadow);
-
   font-family: var(--font-body);
   color: var(--text);
   background: var(--bg);
@@ -212,105 +265,224 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark theme — navy slate with coral accents. */
+/* Dark theme — deep blue-black petrol surfaces */
 :root[data-theme='dark'] {
-  --bg: #1F1D2B;
-  --sidebar: #252836;
-  --surface: #252836;
-  --surface-alt: #2D303E;
-  --border: #393C49;
-  --primary: #EA7C69;
-  --primary-hover: #F08C7A;
-  --primary-soft: rgba(234, 124, 105, 0.14);
-  --primary-softer: rgba(234, 124, 105, 0.08);
-  --accent: #EA7C69;
-  --accent-hover: #F08C7A;
-  --accent-text: #1F1D2B;
-  --on-primary: #1F1D2B;
-  --on-accent: #1F1D2B;
-  --price: #FFB572;
-  --text: #FFFFFF;
-  --text-muted: #ABBBC2;
-  --text-faint: #8F9DA5;
-  --success: #50D1AA;
-  --warning: #FFB572;
-  --danger: #FF7CA3;
-  --info: #65B0F6;
-  --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
-  --glow: 0 6px 18px rgba(234, 124, 105, 0.3);
+  --bg: #0C1518;
+  --surface: #132126;
+  --surface-alt: #1A2D33;
+  --surface-strong: #223A41;
+  --border: #294148;
+  --border-strong: #3A5861;
+  --text: #F2F7F7;
+  --text-muted: #A7BABE;
+  --text-faint: #7F979C;
+  --primary: #4FC3D2;
+  --primary-hover: #6AD2DF;
+  --primary-soft: #12363D;
+  --primary-softer: #0F2D33;
+  --on-primary: #05262C;
+  --primary-contrast: #05262C;
+  --on-primary-soft: rgba(5, 38, 44, 0.18);
+  --accent: #E5AC4B;
+  --accent-hover: #F0BC65;
+  --accent-text: #241700;
+  --accent-soft: #3A2B13;
+  --on-accent: #241700;
+  --price: #F0BC65;
+  --sidebar: #081F25;
 
-  --chrome-text: #FFFFFF;
-  --chrome-muted: #ABBBC2;
-  --chrome-faint: rgba(171, 187, 194, 0.72);
-  --chrome-line: #393C49;
-  --chrome-hover: rgba(171, 187, 194, 0.08);
-  --chrome-active: var(--primary);
-  --chrome-active-text: var(--on-primary);
-  --accent-soft: rgba(234, 124, 105, 0.14);
-  --success-soft: rgba(80, 209, 170, 0.14);
-  --danger-soft: rgba(255, 124, 163, 0.14);
-  --warning-soft: rgba(255, 181, 114, 0.14);
-  --info-soft: rgba(101, 176, 246, 0.14);
-  --on-primary-soft: rgba(31, 29, 43, 0.14);
-  --overlay-scrim: rgba(8, 7, 14, 0.6);
+  --success: #4FD1A1;
+  --success-soft: #11362B;
+  --completed: #4FD1A1;
+  --completed-soft: #11362B;
+  --warning: #F2B255;
+  --warning-soft: #3B2A10;
+  --danger: #FF7D8C;
+  --danger-soft: #3E1C22;
+  --on-danger: #2A0B10;
+  --danger-contrast: #2A0B10;
+  --error: #FF7D8C;
+  --info: #7CACFF;
+  --info-soft: #162949;
+  --pending: #B4A0FF;
+  --pending-soft: #2A2348;
+  --preparing: #F5A45B;
+  --preparing-soft: #3A2613;
+  --cancelled: #A4B3B9;
+  --cancelled-soft: #243036;
+  --payment: var(--primary);
+  --payment-soft: var(--primary-soft);
 
-  --shell-bg: #252836;
-  --shell-bg-soft: #2D303E;
-  --shell-border: #393C49;
-  --shell-text: #FFFFFF;
-  --shell-muted: #ABBBC2;
-  --shell-icon: #ABBBC2;
-  --shell-hover: rgba(171, 187, 194, 0.08);
-  --shell-active: var(--primary);
-  --shell-active-text: var(--on-primary);
-  --shell-tooltip-bg: #1F1D2B;
-  --shell-tooltip-text: #FFFFFF;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --glow: 0 2px 8px rgba(79, 195, 210, 0.18);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-card: none;
+  --shadow-raised: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.48);
+  --shadow-modal: 0 20px 56px rgba(0, 0, 0, 0.58);
+  --shadow-md: var(--shadow-raised);
+  --shadow-lg: var(--shadow-popover);
+  --shadow-topnav: none;
+  --surface-hover: var(--surface-alt);
+  --muted: var(--text-muted);
+
+  --chrome-text: #F2F7F7;
+  --chrome-muted: rgba(242, 247, 247, 0.72);
+  --chrome-faint: rgba(242, 247, 247, 0.56);
+  --chrome-line: rgba(242, 247, 247, 0.12);
+  --chrome-hover: rgba(242, 247, 247, 0.07);
+  --overlay-scrim: rgba(3, 10, 12, 0.66);
+
+  --shell-bg: #081F25;
+  --shell-bg-soft: #0E2C33;
+  --shell-border: rgba(255, 255, 255, 0.08);
+  --shell-text: #EDF5F6;
+  --shell-muted: #9FB8BC;
+  --shell-icon: #B7CDD0;
+  --shell-hover: rgba(255, 255, 255, 0.07);
+  --shell-tooltip-bg: #050F12;
+  --shell-tooltip-text: #F2F7F7;
 
   --nav-bg: var(--shell-bg);
   --nav-bg-soft: var(--shell-bg-soft);
   --nav-border: var(--shell-border);
-  --nav-separator: rgba(57, 60, 73, 0.9);
+  --nav-separator: rgba(255, 255, 255, 0.07);
   --nav-icon: var(--shell-icon);
-  --nav-icon-hover: var(--shell-text);
+  --nav-icon-hover: #FFFFFF;
   --nav-text: var(--shell-text);
   --nav-muted: var(--shell-muted);
   --nav-hover: var(--shell-hover);
-  --nav-active: var(--shell-active);
-  --nav-active-hover: var(--primary-hover);
+  --nav-active: var(--role);
+  --nav-active-hover: var(--role);
   --nav-tooltip-bg: var(--shell-tooltip-bg);
 
-  --pos-chrome-strong: var(--surface-alt);
-  --pos-primary-strong: var(--primary-hover);
-  --pos-accent-strong: var(--accent-hover);
+  --pos-chrome-strong: var(--primary-hover);
+  --pos-chrome: var(--surface);
+  --pos-on-chrome: var(--text);
+  --pos-chrome-line: var(--border);
+  --pos-chrome-hover: var(--surface-alt);
+  --pos-chrome-muted: var(--text-muted);
   --pos-shadow-sm: none;
   --pos-shadow-card: none;
-  --pos-shadow-raised: var(--shadow);
-  --pos-glow: var(--glow);
+  --pos-shadow-raised: var(--shadow-raised);
+  --pos-glow: none;
 
-  /* Flat dark surfaces — no gradients anywhere. */
-  --sidebar-gradient: var(--sidebar);
-  --topnav-gradient: var(--sidebar);
+  --olive-deep: var(--bg);
+  --olive-panel: var(--surface);
+  --olive-raised: var(--surface-alt);
+  --olive-hover: var(--surface-alt);
+  --olive-line: var(--border);
+  --gold-line: var(--accent);
+  --gold-soft: var(--accent-soft);
+  --solid: var(--surface);
+
+  --sidebar-gradient: var(--nav-bg);
+  --topnav-gradient: var(--surface);
   --card-gradient: var(--surface);
   --panel-gradient: var(--surface);
 }
 
-/* Shell chrome uses semantic tokens in both themes. */
+/* ---------------- Role identities ---------------- */
+
+[data-role='owner'],
+[data-role='system_admin'] {
+  --role: #6746C8;
+  --role-soft: #EDE8FA;
+  --role-on: #FFFFFF;
+}
+
+[data-role='branch_manager'] {
+  --role: #2E5FC7;
+  --role-soft: #E4ECFB;
+  --role-on: #FFFFFF;
+}
+
+[data-role='cashier'] {
+  --role: #117A57;
+  --role-soft: #DFF2EA;
+  --role-on: #FFFFFF;
+}
+
+[data-role='waiter'] {
+  --role: #A33D77;
+  --role-soft: #F7E4EF;
+  --role-on: #FFFFFF;
+}
+
+[data-role='kitchen_staff'] {
+  --role: #985805;
+  --role-soft: #F9EBD8;
+  --role-on: #FFFFFF;
+}
+
+[data-role='inventory_staff'] {
+  --role: #4E6C16;
+  --role-soft: #EAF1DB;
+  --role-on: #FFFFFF;
+}
+
+[data-role='accountant'] {
+  --role: #0E6E7E;
+  --role-soft: #DDF1F4;
+  --role-on: #FFFFFF;
+}
+
+:root[data-theme='dark'] [data-role='owner'],
+:root[data-theme='dark'] [data-role='system_admin'] {
+  --role: #B9A0FF;
+  --role-soft: #2A2147;
+  --role-on: #1A0E3A;
+}
+
+:root[data-theme='dark'] [data-role='branch_manager'] {
+  --role: #8FB5FF;
+  --role-soft: #182845;
+  --role-on: #0B1A3D;
+}
+
+:root[data-theme='dark'] [data-role='cashier'] {
+  --role: #55D4A0;
+  --role-soft: #10352B;
+  --role-on: #05251A;
+}
+
+:root[data-theme='dark'] [data-role='waiter'] {
+  --role: #F08BB8;
+  --role-soft: #3A1B2E;
+  --role-on: #2B0B1D;
+}
+
+:root[data-theme='dark'] [data-role='kitchen_staff'] {
+  --role: #F0B45A;
+  --role-soft: #3B2912;
+  --role-on: #2A1700;
+}
+
+:root[data-theme='dark'] [data-role='inventory_staff'] {
+  --role: #A8CF63;
+  --role-soft: #243316;
+  --role-on: #142006;
+}
+
+:root[data-theme='dark'] [data-role='accountant'] {
+  --role: #56C7D7;
+  --role-soft: #10323A;
+  --role-on: #052328;
+}
+
+/* Shell chrome uses semantic tokens in every theme. */
 :root .shell-sidebar,
 :root .shell-topnav {
   --text: var(--shell-text);
   --text-muted: var(--shell-muted);
-  --text-faint: var(--chrome-faint);
+  --text-faint: var(--shell-muted);
   --olive-line: var(--nav-border);
   --olive-hover: var(--nav-hover);
   --gold-soft: var(--primary-soft);
   --gold-line: var(--primary);
   --gold-light: var(--shell-text);
   --gold-pale: var(--shell-muted);
-}
-
-:root:not([data-theme='dark']) .shell-sidebar {
-  background: var(--nav-bg);
-  color: var(--shell-text);
 }
 
 :root:not([data-theme='dark']) .shell-topnav {
@@ -331,7 +503,7 @@
 :root:not([data-theme='dark']) .shell-topnav .shell-top-icon-button {
   border-color: var(--border);
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-muted);
 }
 
 :root:not([data-theme='dark']) .shell-topnav .shell-top-icon-button:hover {
@@ -340,69 +512,78 @@
   color: var(--primary);
 }
 
-:root:not([data-theme='dark']) .shell-status-pill {
+:root .shell-status-pill {
   border-color: var(--border);
   background: var(--surface-alt);
   color: var(--text-muted);
 }
 
-:root:not([data-theme='dark']) .shell-status-pill.is-connected {
-  border-color: rgba(31, 122, 77, 0.28);
+:root .shell-status-pill.is-connected {
+  border-color: var(--success);
   background: var(--success-soft);
   color: var(--success);
 }
 
-:root:not([data-theme='dark']) .shell-profile-button {
+:root .shell-status-pill.is-disconnected {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+:root .shell-profile-button {
   color: var(--text);
 }
 
-:root:not([data-theme='dark']) .shell-profile-button:hover {
+:root .shell-profile-button:hover {
   border-color: var(--border);
   background: var(--surface-alt);
 }
 
-:root:not([data-theme='dark']) .shell-profile-copy strong {
+:root .shell-profile-copy strong {
   color: var(--text);
 }
 
-:root:not([data-theme='dark']) .shell-profile-copy small {
+:root .shell-profile-copy small {
   color: var(--text-muted);
 }
 
-:root:not([data-theme='dark']) .shell-top-search {
+:root .shell-top-search {
   border-color: var(--border);
   background: var(--surface-alt);
   color: var(--text-muted);
+  --text: var(--text);
+  --text-faint: var(--text-muted);
+  --olive-line: var(--border);
 }
 
-:root:not([data-theme='dark']) .shell-top-search input {
+:root .shell-top-search input {
   color: var(--text);
 }
 
-:root:not([data-theme='dark']) .shell-top-search input::placeholder {
+:root .shell-top-search input::placeholder {
   color: var(--text-faint);
 }
 
-:root:not([data-theme='dark']) .shell-top-search:focus-within {
+:root .shell-top-search:focus-within {
   border-color: var(--primary);
   background: var(--surface);
 }
 
-:root:not([data-theme='dark']) .shell-top-branch > button,
-:root:not([data-theme='dark']) .shell-branch-static {
+:root .shell-top-branch > button,
+:root .shell-branch-static {
   border-color: var(--border);
   background: var(--surface-alt);
   color: var(--text);
 }
 
-:root:not([data-theme='dark']) .shell-top-branch > button:hover {
+:root .shell-top-branch > button:hover {
   border-color: var(--primary);
   color: var(--primary);
 }
 
-:root:not([data-theme='dark']) .shell-icon-badge {
-  background: var(--primary);
-  color: var(--on-primary);
+:root .shell-icon-badge {
+  background: var(--accent);
+  color: var(--on-accent);
   border-color: var(--surface);
 }
 
@@ -415,30 +596,22 @@
 
 .shell-app.has-pos-view .shell-nav-item.is-active {
   border-color: transparent;
-  background: var(--chrome-active);
-  box-shadow: var(--pos-shadow-sm);
-  color: var(--pos-chrome-active-text);
+  background: var(--nav-active);
+  box-shadow: none;
+  color: var(--shell-active-text);
 }
 
 :root .shell-nav-badge {
   border-color: transparent;
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: var(--role-soft);
+  color: var(--role);
 }
 
-/* Search field sits inside a dark chrome bar but must stay readable. */
-:root .shell-top-search {
-  --text: var(--text);
-  --text-faint: var(--text-muted);
-  --olive-line: var(--border);
-  color: var(--text-faint);
-}
-
-/* Dropdown panels are surface-colored even when anchored in dark chrome. */
+/* Dropdown panels stay surface-coloured even when anchored in dark chrome. */
 :root .shell-dropdown {
   --text: var(--text);
   --text-muted: var(--text-muted);
-  --text-faint: var(--text-muted);
+  --text-faint: var(--text-faint);
   --olive-line: var(--border);
   --olive-hover: var(--surface-alt);
   --gold-soft: var(--accent-soft);
@@ -449,7 +622,7 @@
   background: var(--surface-float);
 }
 
-/* Selected controls use the active semantic token for the current theme. */
+/* Selected controls use the semantic active token for the current theme. */
 :root .order-type-button.is-selected {
   border-color: var(--primary);
   background: var(--primary);
@@ -489,13 +662,16 @@ body,
 body {
   min-width: 320px;
   overflow: hidden;
-  font-size: 12px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.45;
   background: var(--bg);
+  color: var(--text);
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -506,12 +682,16 @@ button {
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 button:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--accent);
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--role);
   outline-offset: 2px;
 }
 
@@ -526,6 +706,7 @@ h1,
 h2,
 h3 {
   font-family: var(--font-heading);
+  letter-spacing: -0.01em;
 }
 
 kbd {
@@ -534,19 +715,19 @@ kbd {
   justify-content: center;
   min-width: 16px;
   padding: 1px 4px;
-  border: 1px solid var(--olive-line);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--surface-input-strong);
-  color: var(--text-faint);
+  background: var(--surface);
+  color: var(--text-muted);
   font-family: var(--font-body);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -554,22 +735,29 @@ kbd {
 }
 
 ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
   border-radius: 999px;
-  background: var(--gold-line);
+  background-clip: padding-box;
+  background-color: var(--border-strong);
 }
 
-/* Smooth app-wide theme transition without changing layout. */
+::selection {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+/* Smooth theme transition without changing layout. */
 .shell-app,
 .shell-app *,
 .shell-app *::before,
 .shell-app *::after {
   transition-property: background-color, border-color, color, box-shadow;
-  transition-duration: 0.22s;
+  transition-duration: 0.18s;
   transition-timing-function: ease;
 }
 
 .shell-theme-toggle svg {
-  transition: transform 0.22s ease, opacity 0.22s ease;
+  transition: transform 0.18s ease, opacity 0.18s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

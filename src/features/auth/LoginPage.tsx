@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 
 import { PinPad } from '../../components/common/PinPad'
 import type { PinUser } from '../../types/electron-api'
-import { primaryRoleLabel } from './access'
+import { primaryRoleLabel, roleKeyFor } from './access'
 import { groupUsersByRole, type RoleGroup } from './roleGroups'
 import './login.css'
 
@@ -298,6 +298,7 @@ export function LoginPage({
                   type="button"
                   role="listitem"
                   className="login-role-card"
+                  data-role={roleKeyFor([group.key]) || undefined}
                   onClick={() => chooseRole(group)}
                 >
                   <strong>{group.label}</strong>
@@ -345,6 +346,7 @@ export function LoginPage({
                   key={user.id}
                   type="button"
                   className="login-account"
+                  data-role={roleKeyFor(user.roles) || undefined}
                   onClick={() => chooseUser(user)}
                 >
                   <strong>{user.fullName}</strong>
@@ -366,7 +368,7 @@ export function LoginPage({
             <button type="button" className="login-back" onClick={backFromPin}>
               ← Back
             </button>
-            <div className="login-selected">
+            <div className="login-selected" data-role={roleKeyFor(selectedUser.roles) || undefined}>
               <span className="login-avatar" aria-hidden="true">
                 {initials(selectedUser.fullName)}
               </span>

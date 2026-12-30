@@ -16,6 +16,7 @@
 .customers-header h1 {
   margin: 0;
   font-size: 28px;
+  font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
@@ -31,6 +32,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .customers-refresh,
@@ -38,13 +40,16 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
   border-radius: 10px;
-  padding: 9px 12px;
-  font-size: 12px;
+  padding: 0 14px;
+  font-size: 13px;
   font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .customers-refresh:hover,
@@ -63,14 +68,14 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px;
-  box-shadow: var(--shadow-sm);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-card);
 }
 
 .customers-stat span {
   display: block;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -80,7 +85,7 @@
   display: block;
   margin-top: 6px;
   font-size: 24px;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .customers-toolbar {
@@ -95,17 +100,18 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text-muted);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .customers-search:focus-within {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
+  box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
 .customers-search input {
@@ -138,8 +144,8 @@
 .customers-detail {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: var(--shadow-sm);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
   min-height: 0;
 }
 
@@ -158,12 +164,12 @@
   z-index: 1;
   text-align: left;
   padding: 12px 14px;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
-  background: var(--surface);
+  background: var(--surface-alt);
   border-bottom: 1px solid var(--border);
 }
 
@@ -194,12 +200,12 @@
 
 .customers-name strong {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .customers-name span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .customers-badge {
@@ -211,8 +217,8 @@
   border-radius: 999px;
   background: var(--surface-alt);
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .customers-badge.is-active {
@@ -259,7 +265,7 @@
 
 .customers-detail-header h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.2;
 }
 
@@ -279,14 +285,14 @@
 .customers-detail-field {
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface-alt);
 }
 
 .customers-detail-field span {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
@@ -295,7 +301,8 @@
 
 .customers-detail-field strong {
   font-size: 13px;
-  word-break: break-word;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .customers-detail-section {
@@ -304,8 +311,8 @@
 
 .customers-detail-section h3 {
   margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .customers-activity-list {
@@ -331,6 +338,7 @@
 
 .customers-activity-item strong {
   text-align: right;
+  font-weight: 600;
 }
 
 @media (max-width: 1100px) {
@@ -353,31 +361,35 @@
   .customers-detail-grid {
     grid-template-columns: 1fr;
   }
+
+  .customers-refresh,
+  .customers-clear {
+    justify-content: center;
+  }
 }
 
 /* Modal styles */
 .customer-modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  inset: 0;
+  background: var(--overlay-scrim);
   display: flex;
   justify-content: center;
   align-items: center;
+  padding: 16px;
   z-index: 1000;
-  backdrop-filter: blur(4px);
 }
 
 .customer-modal-content {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 18px;
   width: 420px;
-  max-width: 90vw;
-  box-shadow: var(--shadow-lg);
-  animation: modalIn 0.3s ease-out;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-modal);
+  animation: modalIn 0.2s ease-out;
   padding: 24px;
 }
 
@@ -393,7 +405,7 @@
 .customer-modal-content p {
   margin: 0 0 20px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .customer-modal-content form {
@@ -405,70 +417,66 @@
 .customer-modal-content label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text);
 }
 
 .customer-modal-content label .form-required {
-  color: #dc2626;
+  color: var(--danger);
   font-size: 12px;
   font-weight: 600;
 }
 
 .customer-modal-content input,
 .customer-modal-content textarea {
-  padding: 10px 14px;
+  padding: 0 12px;
+  min-height: 44px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13px;
   background: var(--surface);
   color: var(--text);
   width: 100%;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .customer-modal-content input:focus,
 .customer-modal-content textarea:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
-}
-
-.customer-modal-content input[type="tel"] {
-  border: 1px solid var(--border);
-}
-
-.customer-modal-content input[type="tel"]:focus {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-soft);
+  box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
 .customer-modal-content textarea {
-  min-height: 80px;
+  padding: 10px 12px;
+  min-height: 84px;
   resize: vertical;
 }
 
 .modal-save {
   background: var(--primary);
-  color: white;
+  color: var(--primary-contrast);
   border: none;
-  padding: 10px 20px;
+  min-height: 44px;
+  padding: 0 20px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   width: 100%;
   margin-top: 12px;
-  transition: background 0.2s;
+  transition: background 0.15s;
 }
 
-.modal-save:hover {
-  background: var(--primary-hover, #059669);
+.modal-save:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 .modal-save:disabled {
-  background: var(--muted);
+  background: var(--surface-alt);
+  color: var(--text-muted);
   cursor: not-allowed;
 }
 
@@ -476,48 +484,28 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 10px 20px;
+  min-height: 44px;
+  padding: 0 20px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   width: 100%;
   margin-top: 8px;
-  transition: background 0.2s;
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .modal-cancel:hover {
-  background: var(--surface-hover, #f3f4f6);
+  background: var(--surface-alt);
+  border-color: var(--primary);
 }
 
-.modal-cancel:focus {
+.modal-cancel:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 @keyframes modalIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-@media (max-width: 1100px) {
-  .customers-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 720px) {
-  .customers-header,
-  .customers-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .customers-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .customers-detail-grid {
-    grid-template-columns: 1fr;
-  }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }

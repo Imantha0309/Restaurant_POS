@@ -1,7 +1,7 @@
 .pin-pad {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
@@ -21,7 +21,7 @@
   font-size: 24px;
   font-weight: 700;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   outline: none;
@@ -34,10 +34,10 @@
 
 .pin-pad-clear {
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: transparent;
+  background: var(--surface);
   color: var(--text-muted);
   font-family: inherit;
   font-size: 12px;
@@ -64,20 +64,21 @@
 .pin-pad-keys button {
   min-height: 56px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
   font-size: 20px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
   touch-action: manipulation;
   user-select: none;
 }
 
 .pin-pad-keys button:hover:not(:disabled) {
   border-color: var(--primary);
+  background: var(--primary-softer);
   color: var(--primary);
 }
 
@@ -105,8 +106,9 @@
 }
 
 .pin-pad-keys .pin-pad-submit:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
   color: var(--on-primary);
-  filter: brightness(1.08);
 }
 
 .pin-pad-keys .pin-pad-submit:active:not(:disabled) {

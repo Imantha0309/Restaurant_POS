@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import type { AuthState } from '../../hooks/useAuth'
 import { useFeatureFlags } from '../../hooks/useFeatureFlags'
 import { useIdleLock } from '../../hooks/useIdleLock'
-import { accessProfileFor, redirectTarget } from '../auth/access'
+import { accessProfileFor, redirectTarget, roleKeyFor } from '../auth/access'
 import { LoginPage } from '../auth/LoginPage'
 import { NoAccessScreen } from '../auth/NoAccessScreen'
 import { DashboardPage } from '../dashboard/DashboardPage'
@@ -306,7 +306,10 @@ export function AppShell({ auth }: { auth: AuthState }) {
       : comingSoonPage
 
   return (
-    <div className={`shell-app${resolvedView === 'pos' ? ' has-pos-view' : ''}`}>
+    <div
+      className={`shell-app${resolvedView === 'pos' ? ' has-pos-view' : ''}`}
+      data-role={roleKeyFor(identity?.roles ?? []) || undefined}
+    >
       {mobileNavOpen ? (
         <button
           type="button"

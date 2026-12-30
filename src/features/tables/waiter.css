@@ -1,15 +1,15 @@
 /* Waiter floor + side sheet + menu picker. Uses the app theme tokens. */
 
 /* ---- Derived status tones (text label is always shown too) ---- */
-.is-tone-green { --tone: #22c55e; }
-.is-tone-grey { --tone: #94a3b8; }
-.is-tone-blue { --tone: #3b82f6; }
-.is-tone-orange { --tone: #f59e0b; }
-.is-tone-deep-orange { --tone: #ea580c; }
-.is-tone-yellow { --tone: #eab308; }
-.is-tone-purple { --tone: #a855f7; }
-.is-tone-pink { --tone: #ec4899; }
-.is-tone-teal { --tone: #14b8a6; }
+.is-tone-green { --tone: var(--success); }
+.is-tone-grey { --tone: var(--text-muted); }
+.is-tone-blue { --tone: var(--info); }
+.is-tone-orange { --tone: var(--warning); }
+.is-tone-deep-orange { --tone: var(--danger); }
+.is-tone-yellow { --tone: var(--preparing); }
+.is-tone-purple { --tone: var(--role-manager); }
+.is-tone-pink { --tone: var(--role-cashier); }
+.is-tone-teal { --tone: var(--primary); }
 
 /* ---- Status strip ---- */
 .tables-status-strip {
@@ -27,8 +27,8 @@
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .tables-status-chip strong {
@@ -58,30 +58,21 @@
 .tables-table-node {
   border: 2px solid var(--tone, var(--border));
   border-radius: 14px;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--tone, var(--surface)) 22%, var(--surface)),
-      color-mix(in srgb, var(--tone, var(--surface)) 10%, var(--surface))
-    );
+  background: color-mix(in srgb, var(--tone, var(--surface)) 16%, var(--surface));
   box-shadow:
-    0 10px 0 -4px color-mix(in srgb, var(--tone, var(--border)) 55%, #000),
-    0 16px 24px rgba(0, 0, 0, 0.22);
+    0 8px 0 -4px color-mix(in srgb, var(--tone, var(--border)) 45%, var(--border)),
+    0 12px 20px color-mix(in srgb, var(--ink) 18%, transparent);
 }
 
 .tables-table-node .tables-table-top {
-  border: 1px solid color-mix(in srgb, var(--tone, var(--border)) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone, var(--border)) 60%, transparent);
   border-radius: 11px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--tone, var(--surface)) 30%, var(--surface)),
-    color-mix(in srgb, var(--tone, var(--surface)) 14%, var(--surface))
-  );
+  background: color-mix(in srgb, var(--tone, var(--surface)) 26%, var(--surface));
 }
 
 .tables-table-node .tables-chair {
-  border: 1px solid color-mix(in srgb, var(--tone, var(--border)) 70%, transparent);
-  background: color-mix(in srgb, var(--tone, var(--surface)) 36%, var(--surface-alt, var(--surface)));
+  border: 1px solid color-mix(in srgb, var(--tone, var(--border)) 65%, transparent);
+  background: color-mix(in srgb, var(--tone, var(--surface)) 32%, var(--surface-alt));
   border-radius: 6px;
 }
 
@@ -90,19 +81,19 @@
 }
 
 @keyframes waiter-ready-pulse {
-  0%, 100% { box-shadow: 0 10px 0 -4px rgba(234, 179, 8, 0.55), 0 16px 24px rgba(0, 0, 0, 0.22); }
-  50% { box-shadow: 0 10px 0 -4px rgba(234, 179, 8, 0.55), 0 0 0 6px rgba(234, 179, 8, 0.22), 0 16px 24px rgba(0, 0, 0, 0.22); }
+  0%, 100% { box-shadow: 0 8px 0 -4px color-mix(in srgb, var(--preparing) 45%, var(--border)), 0 12px 20px color-mix(in srgb, var(--ink) 18%, transparent); }
+  50% { box-shadow: 0 8px 0 -4px color-mix(in srgb, var(--preparing) 45%, var(--border)), 0 0 0 6px color-mix(in srgb, var(--preparing) 18%, transparent), 0 12px 20px color-mix(in srgb, var(--ink) 18%, transparent); }
 }
 
 .tables-status-text {
-  font-size: 9px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
 
 .tables-status-meta {
-  font-size: 9px;
+  font-size: 12px;
   opacity: 0.85;
 }
 
@@ -111,7 +102,7 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(10, 8, 14, 0.45);
+  background: var(--overlay-scrim);
 }
 
 .waiter-sheet {
@@ -125,7 +116,7 @@
   flex-direction: column;
   background: var(--surface);
   border-left: 1px solid var(--border);
-  box-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-modal);
 }
 
 .waiter-sheet-head {
@@ -139,7 +130,7 @@
 
 .waiter-sheet-head h2 {
   margin: 0;
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1.1;
 }
 
@@ -151,8 +142,8 @@
 }
 
 .waiter-sheet-eyebrow {
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--primary);
@@ -181,7 +172,7 @@
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface-alt, var(--surface));
+  background: var(--surface-alt);
 }
 
 .waiter-line-main {
@@ -211,8 +202,8 @@
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -251,6 +242,11 @@
   cursor: pointer;
 }
 
+.waiter-line-controls button:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .waiter-sheet-totals {
   display: flex;
   flex-direction: column;
@@ -273,10 +269,10 @@
 .waiter-sheet-totals .is-total {
   margin-top: 6px;
   padding-top: 8px;
-  border-top: 1px dashed var(--border);
+  border-top: 1px solid var(--border);
   color: var(--text);
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .waiter-sheet-foot {
@@ -296,9 +292,13 @@
   background: var(--primary);
   color: var(--on-primary);
   font: inherit;
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.waiter-sheet-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 .waiter-sheet-primary:disabled {
@@ -317,15 +317,20 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.waiter-sheet-secondary:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .waiter-sheet-waiting {
   margin: 0;
   padding: 14px;
   border-radius: 10px;
-  background: var(--surface-alt, var(--surface));
+  background: var(--surface-alt);
   color: var(--text-muted);
   font-weight: 600;
   text-align: center;
@@ -410,7 +415,12 @@
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--surface-alt, var(--surface));
+  background: var(--surface-alt);
+}
+
+.waiter-menu-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
 }
 
 .waiter-menu-search input {
@@ -433,14 +443,14 @@
 
 .waiter-menu-categories button {
   flex: 0 0 auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-muted);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -488,7 +498,7 @@
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: var(--surface-alt, var(--surface));
+  background: var(--surface-alt);
   color: var(--text-muted);
 }
 
@@ -503,9 +513,9 @@
 
 .waiter-menu-card em {
   color: var(--danger);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .waiter-menu-card.is-sold-out {
@@ -520,7 +530,7 @@
   padding: 12px;
   border: 1px solid var(--primary);
   border-radius: 14px;
-  background: var(--surface-alt, var(--surface));
+  background: var(--surface-alt);
 }
 
 .waiter-menu-customise > header {
@@ -537,8 +547,8 @@
 
 .waiter-menu-options > span {
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -550,7 +560,7 @@
 }
 
 .waiter-menu-options button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -612,7 +622,7 @@
 .waiter-menu-price {
   margin-left: auto;
   font-size: 18px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .waiter-menu-add {
@@ -623,7 +633,7 @@
   background: var(--primary);
   color: var(--on-primary);
   font: inherit;
-  font-weight: 800;
+  font-weight: 600;
   cursor: pointer;
 }
 

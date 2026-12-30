@@ -160,6 +160,26 @@ export function primaryRoleLabel(roles: string[]): string {
   return roles.length > 0 ? roles.map(roleLabel).join(', ') : 'No role'
 }
 
+/** Role identity key used for colour tokens on `data-role` elements. */
+export function roleKeyFor(roles: string[]): string {
+  const primary = accessProfileFor(roles)?.roleKey ?? roles[0] ?? ''
+  if (primary === 'system_admin') return 'owner'
+  if (primary === 'storekeeper' || primary === 'inventory') return 'inventory_staff'
+  if (primary === 'kitchen') return 'kitchen_staff'
+  if (
+    primary === 'owner' ||
+    primary === 'branch_manager' ||
+    primary === 'cashier' ||
+    primary === 'waiter' ||
+    primary === 'kitchen_staff' ||
+    primary === 'inventory_staff' ||
+    primary === 'accountant'
+  ) {
+    return primary
+  }
+  return ''
+}
+
 /**
  * Where to go when a role asks for a screen it may not open.
  * Null means "stay put": either the screen is allowed, or we are already at
