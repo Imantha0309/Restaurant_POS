@@ -25,6 +25,7 @@ const ALL_VIEWS: AppView[] = [
   'settings',
   'employees',
   'roles',
+  'menu',
   'coming-soon',
 ]
 
@@ -35,6 +36,7 @@ const PERMISSION_VIEWS: Array<[string, AppView]> = [
   ['orders.view', 'orders'],
   ['tables.view', 'tables'],
   ['menu.view', 'products'],
+  ['menu.view', 'menu'],
   ['customers.view', 'customers'],
   ['inventory.view', 'inventory'],
   ['staff.view', 'staff'],
@@ -56,6 +58,7 @@ const LANDING_ORDER: AppView[] = [
   'pos',
   'kitchen',
   'tables',
+  'menu',
   'employees',
   'roles',
   'dashboard',
@@ -97,7 +100,7 @@ const PROFILES: Record<string, AccessProfile> = {
     landing: 'reports',
     views: ['dashboard', 'reports', 'sales', 'payments', 'cash'],
   },
-  waiter: { roleKey: 'waiter', label: 'Waiter', landing: 'tables', views: ['tables', 'orders'] },
+  waiter: { roleKey: 'waiter', label: 'Waiter', landing: 'tables', views: ['tables', 'orders', 'menu'] },
   kitchen_staff: {
     roleKey: 'kitchen_staff',
     label: 'Kitchen',

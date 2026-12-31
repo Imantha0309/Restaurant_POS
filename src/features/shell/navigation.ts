@@ -41,6 +41,7 @@ export type AppView =
   | 'settings'
   | 'employees'
   | 'roles'
+  | 'menu'
   | 'coming-soon'
 
 export interface NavigationItem {
@@ -81,6 +82,7 @@ export const ROUTE_PATHS = {
   settings: '/settings',
   employees: '/employees',
   roles: '/roles',
+  menu: '/menu',
   reservations: '/tables/reservations',
 } as const
 
@@ -119,6 +121,16 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         featureKey: 'pos_billing',
         permission: 'pos.access',
         view: 'pos',
+        implemented: true,
+      },
+      {
+        key: 'menu',
+        label: 'Menu',
+        path: ROUTE_PATHS.menu,
+        icon: UtensilsCrossed,
+        featureKey: 'menu',
+        permission: 'menu.view',
+        view: 'menu',
         implemented: true,
       },
       {
@@ -501,6 +513,10 @@ export function resolveRoute(pathname: string, search = ''): ResolvedRoute {
     return { view: 'roles', module: null }
   }
 
+  if (pathname === ROUTE_PATHS.menu) {
+    return { view: 'menu', module: null }
+  }
+
   return { view: 'dashboard', module: null }
 }
 
@@ -545,6 +561,8 @@ export function pathForView(view: AppView, module?: string | null): string {
       return ROUTE_PATHS.employees
     case 'roles':
       return ROUTE_PATHS.roles
+    case 'menu':
+      return ROUTE_PATHS.menu
   }
 }
 

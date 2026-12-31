@@ -8,6 +8,7 @@ INSERT OR IGNORE INTO zones (key, name, description, sort_order) VALUES
 
 INSERT OR IGNORE INTO permissions (key, description) VALUES
   ('tables.manage', 'Create, edit and manage restaurant tables and floor layout'),
+  ('tables.operate', 'Open and operate table orders for service'),
   ('reservations.manage', 'Create and assign table reservations'),
   ('billing.reopen', 'Reopen a completed table order'),
   ('billing.print', 'Print table bills and receipts');
@@ -29,5 +30,5 @@ WHERE r.key = 'captain';
 
 INSERT OR IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r
-JOIN permissions p ON p.key IN ('reservations.manage', 'billing.print')
+JOIN permissions p ON p.key IN ('reservations.manage', 'billing.print', 'tables.operate')
 WHERE r.key IN ('waiter', 'cashier');

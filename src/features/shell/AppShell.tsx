@@ -40,6 +40,7 @@ const SalesPage = lazy(() => import('../sales/SalesPage').then((m) => ({ default
 const PaymentsPage = lazy(() => import('../payments/PaymentsPage').then((m) => ({ default: m.PaymentsPage })))
 const ShiftsPage = lazy(() => import('../shifts/ShiftsPage').then((m) => ({ default: m.ShiftsPage })))
 const CashPage = lazy(() => import('../cash/CashPage').then((m) => ({ default: m.CashPage })))
+const WaiterMenuPage = lazy(() => import('../waiter-menu/WaiterMenuPage').then((m) => ({ default: m.WaiterMenuPage })))
 
 /** Screens that need a feature flag and a permission. */
 const GATES: Partial<Record<AppView, { feature: string; permission: string; label: string }>> = {
@@ -59,6 +60,7 @@ const GATES: Partial<Record<AppView, { feature: string; permission: string; labe
   settings: { feature: 'settings', permission: 'settings.view', label: 'Settings' },
   employees: { feature: 'rbac', permission: 'users.view', label: 'Employees' },
   roles: { feature: 'rbac', permission: 'roles.view', label: 'Roles & Permissions' },
+  menu: { feature: 'menu', permission: 'menu.view', label: 'Menu' },
 }
 
 const EMPTY_PERMISSIONS: string[] = []
@@ -300,6 +302,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
     <EmployeesPage token={token} permissions={permissions} />,
   )
   const rolesPage = gated('roles', <RolesPage token={token} permissions={permissions} />)
+  const waiterMenuPage = gated('menu', <WaiterMenuPage token={token} settings={settings} cashierName={identity?.fullName ?? ''} />)
   const deliveryOrdersPage =
     effectiveIsEnabled('delivery_platforms') && permissions.includes('delivery_platforms.view')
       ? <DeliveryOrdersPage />
@@ -384,6 +387,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
                 <Route path="/settings" element={settingsPage} />
                 <Route path="/employees" element={employeesPage} />
                 <Route path="/roles" element={rolesPage} />
+                <Route path="/menu" element={waiterMenuPage} />
                 <Route path="/tables" element={tablesPage} />
                 <Route path="/tables/reservations" element={tablesPage} />
                 <Route path="*" element={<Navigate to="/" replace />} />
