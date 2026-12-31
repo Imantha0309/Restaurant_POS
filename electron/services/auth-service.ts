@@ -69,6 +69,7 @@ interface UserRow {
   pending_username?: string | null
   created_at?: string
   branch_id?: number | null
+  position_id?: number | null
   phone?: string
   employee_id?: string | null
   employment_status?: string
@@ -101,6 +102,8 @@ export interface PublicUser {
   pendingUsername?: string | null
   branchId?: number | null
   branchName?: string | null
+  positionId?: number | null
+  positionName?: string | null
   phone?: string
   employeeId?: string | null
   employmentStatus?: string
@@ -122,6 +125,12 @@ function toPublicUser(user: UserRow): PublicUser {
       : (sqliteAdapter.queryOne<{ name: string }>('SELECT name FROM branches WHERE id = ?', [
           user.branch_id,
         ])?.name ?? null)
+  const positionName =
+    user.position_id == null
+      ? null
+      : (sqliteAdapter.queryOne<{ name: string }>('SELECT name FROM positions WHERE id = ?', [
+          user.position_id,
+        ])?.name ?? null)
   return {
     id: user.id,
     username: user.username,
@@ -134,6 +143,8 @@ function toPublicUser(user: UserRow): PublicUser {
     pendingUsername: user.pending_username ?? null,
     branchId: user.branch_id ?? null,
     branchName,
+    positionId: user.position_id ?? null,
+    positionName,
     phone: user.phone ?? '',
     employeeId: user.employee_id ?? null,
     employmentStatus: user.employment_status ?? 'active',
@@ -449,6 +460,18 @@ function resolveBranchForNewUser(actor: ActorContext, requested: unknown): numbe
   return branchId
 }
 
+function resolvePositionId(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw new AppError('VALIDATION_ERROR', 'Position id must be a whole number.')
+  }
+  const row = sqliteAdapter.queryOne<{ id: number }>('SELECT id FROM positions WHERE id = ?', [value])
+  if (!row) {
+    throw new AppError('NOT_FOUND', 'Position was not found.')
+  }
+  return value
+}
+
 function resolveRolesForNewUser(
   roleKeysInput: unknown,
   actor: ActorContext,
@@ -498,6 +521,7 @@ export function createUser(
     password: unknown
     roleKeys: unknown
     branchId?: unknown
+    positionId?: unknown
     phone?: unknown
     employeeId?: unknown
     employmentStatus?: unknown
@@ -527,6 +551,7 @@ export function createUser(
       : 'active'
   const roleKeys = resolveRolesForNewUser(input.roleKeys, actor)
   const branchId = resolveBranchForNewUser(actor, input.branchId)
+  const positionId = resolvePositionId(input.positionId)
 
   const newUserId = sqliteAdapter.transaction(() => {
     const duplicate = sqliteAdapter.queryOne<{ id: number }>(
@@ -559,10 +584,10 @@ export function createUser(
     const created = sqliteAdapter.execute(
       `INSERT INTO users
          (username, full_name, email, phone, employee_id, employment_status, password_hash, password_salt,
-          is_active, origin, origin_branch_uid, role_keys_json, branch_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'branch', ?, ?, ?)`,
+          is_active, origin, origin_branch_uid, role_keys_json, branch_id, position_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'branch', ?, ?, ?, ?)`,
       [username, fullName, email, phone, employeeId, employmentStatus, hash, salt,
-        currentBranchId(), JSON.stringify(roleKeys), branchId],
+        currentBranchId(), JSON.stringify(roleKeys), branchId, positionId],
     )
     const userId = created.lastInsertRowid
     sqliteAdapter.execute(
@@ -609,6 +634,7 @@ export function updateUser(
     employeeId?: unknown
     employmentStatus?: unknown
     branchId?: unknown
+    positionId?: unknown
     roleKeys?: unknown
   },
   actor: ActorContext,
@@ -661,6 +687,9 @@ export function updateUser(
   const branchId = input.branchId === undefined
     ? (before.branch_id ?? null)
     : resolveBranchForNewUser(actor, input.branchId)
+  const positionId = input.positionId === undefined
+    ? (before.position_id ?? null)
+    : resolvePositionId(input.positionId)
 
   if (input.roleKeys !== undefined) {
     if (!Array.isArray(input.roleKeys) || input.roleKeys.length === 0) {
@@ -688,8 +717,8 @@ export function updateUser(
     }
     sqliteAdapter.execute(
       `UPDATE users SET full_name = ?, email = ?, phone = ?, employee_id = ?, employment_status = ?,
-              branch_id = ?, updated_at = datetime('now') WHERE id = ?`,
-      [fullName, email, phone, employeeId, employmentStatus, branchId, userId],
+              branch_id = ?, position_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      [fullName, email, phone, employeeId, employmentStatus, branchId, positionId, userId],
     )
     if (branchId !== null) {
       sqliteAdapter.execute('DELETE FROM user_branch_assignments WHERE user_id = ?', [userId])

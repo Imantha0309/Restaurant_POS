@@ -379,12 +379,30 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     setPendingRecovery(null)
     setRecoveryError(null)
     archiveBill(sale)
-    setCompletedSale(sale)
+    // Close the payment modal only after the backend confirms payment. Then open
+    // the receipt dialog so the receipt prints automatically.
+    setPrintSale(sale)
+    setPrintIsReprint(false)
     order.clearOrder()
     setSentLineIds(new Set())
     setCheckoutOpen(false)
-    setNotice(`Payment completed. Receipt ${sale.receiptNo}`)
+    setNotice(`Payment completed. Receipt ${sale.receiptNo} — printing…`)
   }
+
+  const handleAutoPrintResult = useCallback(
+    (result: { printed: boolean; reason: string | null }) => {
+      if (result.printed) {
+        setPrintSale(null)
+        setCompletedSale(printSale ?? null)
+        setNotice('Receipt printed successfully.')
+      } else {
+        setNotice(
+          result.reason ? `Receipt printing failed: ${result.reason}` : 'Receipt printing was cancelled.',
+        )
+      }
+    },
+    [printSale],
+  )
 
   const handleCheckoutComplete = async (payload: CheckoutPayload) => {
     const idempotencyKey = checkoutSubmissionRef.current?.key ?? newSaleIdempotencyKey()
@@ -657,7 +675,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
               <footer className="pos-dialog-footer">
                 <button type="button" className="pos-dialog-btn" onClick={() => setCompletedSale(null)}>New Order</button>
                 <button type="button" className="pos-dialog-btn primary" onClick={() => {
-                  setPrintIsReprint(false)
+                  setPrintIsReprint(true)
                   setPrintSale(completedSale)
                 }}>Print Receipt</button>
               </footer>
@@ -673,7 +691,17 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
             terminalId={terminalId}
             thankYouMessage={thankYouMessage}
             initialReprint={printIsReprint}
-            onClose={() => setPrintSale(null)}
+            autoPrint={!printIsReprint}
+            onPrintResult={handleAutoPrintResult}
+            onClose={() => {
+              setPrintSale(null)
+              // If the auto-print dialog is dismissed without a successful print,
+              // still show the payment summary so the cashier can reprint later.
+              if (!printIsReprint && printSale) {
+                setCompletedSale(printSale)
+                setNotice('Receipt not printed. You can reprint it later from the bill archive.')
+              }
+            }}
           />
         ) : null}
 

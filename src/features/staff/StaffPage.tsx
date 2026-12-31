@@ -104,25 +104,75 @@ export function StaffPage({ token, identity }: StaffPageProps) {
   const [availabilityFormError, setAvailabilityFormError] = useState<string | null>(null)
   const [savingAvailability, setSavingAvailability] = useState(false)
 
-  const fetchStaffData = useCallback(async (): Promise<[StaffRecord[], PositionRecord[], AvailabilityRecord[], BranchRecord[]]> => {
+  const fetchStaffData = useCallback(async (): Promise<{
+    staff: StaffRecord[]
+    positions: PositionRecord[]
+    availability: AvailabilityRecord[]
+    branches: BranchRecord[]
+    error: string | null
+  }> => {
     const api = getElectronApi()
-    const [staffResult, positionsResult, availabilityResult, branchesResult] = await Promise.all([
+
+    // Load each dropdown independently so one failure does not block the others.
+    const [
+      staffResult,
+      positionsResult,
+      availabilityResult,
+      branchesResult,
+    ] = await Promise.allSettled([
       token ? api.staff.list(token) : api.staff.preview(),
       token ? api.staff.positions.list(token) : api.staff.positions.preview(),
       token ? api.staff.availability.list(token) : api.staff.availability.preview(),
       token ? api.staff.branches() : api.staff.branches(),
     ])
-    return [unwrap(staffResult), unwrap(positionsResult), unwrap(availabilityResult), unwrap(branchesResult)]
+
+    const errors: string[] = []
+
+    const staff: StaffRecord[] = []
+    if (staffResult.status === 'fulfilled' && staffResult.value.ok) {
+      staffResult.value.data.forEach((s: StaffRecord) => staff.push(s))
+    } else {
+      errors.push('Unable to load staff members.')
+    }
+
+    const positions: PositionRecord[] = []
+    if (positionsResult.status === 'fulfilled' && positionsResult.value.ok) {
+      positionsResult.value.data.forEach((p: PositionRecord) => positions.push(p))
+    } else {
+      errors.push('Unable to load positions.')
+    }
+
+    const availability: AvailabilityRecord[] = []
+    if (availabilityResult.status === 'fulfilled' && availabilityResult.value.ok) {
+      availabilityResult.value.data.forEach((a: AvailabilityRecord) => availability.push(a))
+    } else {
+      errors.push('Unable to load availability shifts.')
+    }
+
+    const branches: BranchRecord[] = []
+    if (branchesResult.status === 'fulfilled' && branchesResult.value.ok) {
+      branchesResult.value.data.forEach((b: BranchRecord) => branches.push(b))
+    } else {
+      errors.push('Unable to load branches.')
+    }
+
+    return {
+      staff,
+      positions,
+      availability,
+      branches,
+      error: errors.length > 0 ? errors.join(' ') : null,
+    }
   }, [token])
 
   const load = useCallback(async () => {
     try {
-      const [staffData, positionsData, availabilityData, branchesData] = await fetchStaffData()
-      setStaff(staffData)
-      setPositions(positionsData)
-      setAvailability(availabilityData)
-      setBranches(branchesData)
-      setError(null)
+      const data = await fetchStaffData()
+      setStaff(data.staff)
+      setPositions(data.positions)
+      setAvailability(data.availability)
+      setBranches(data.branches)
+      setError(data.error)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load staff data.')
     } finally {
@@ -134,13 +184,13 @@ export function StaffPage({ token, identity }: StaffPageProps) {
     let active = true
     void (async () => {
       try {
-        const [staffData, positionsData, availabilityData, branchesData] = await fetchStaffData()
+        const data = await fetchStaffData()
         if (!active) return
-        setStaff(staffData)
-        setPositions(positionsData)
-        setAvailability(availabilityData)
-        setBranches(branchesData)
-        setError(null)
+        setStaff(data.staff)
+        setPositions(data.positions)
+        setAvailability(data.availability)
+        setBranches(data.branches)
+        setError(data.error)
       } catch (cause) {
         if (!active) return
         setError(cause instanceof Error ? cause.message : 'Unable to load staff data.')

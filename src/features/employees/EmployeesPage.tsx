@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { getElectronApi, unwrap, usingBrowserMock } from '../../services/ipc'
-import type { BranchView, PublicUser, RoleInfo } from '../../types/electron-api'
+import type { BranchView, PositionRecord, PublicUser, RoleInfo } from '../../types/electron-api'
 import { roleLabel } from '../auth/access'
 import '../rbac/rbac.css'
 
@@ -19,6 +19,7 @@ interface FormState {
   phone: string
   employeeId: string
   branchId: string
+  positionId: string
   employmentStatus: string
   password: string
   roleKeys: string[]
@@ -32,6 +33,7 @@ const EMPTY_FORM: FormState = {
   phone: '',
   employeeId: '',
   branchId: '',
+  positionId: '',
   employmentStatus: 'active',
   password: '',
   roleKeys: [],
@@ -43,12 +45,18 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
   const [users, setUsers] = useState<PublicUser[]>([])
   const [roles, setRoles] = useState<RoleInfo[]>([])
   const [branches, setBranches] = useState<BranchView[]>([])
+  const [positions, setPositions] = useState<PositionRecord[]>([])
   const [form, setForm] = useState<FormState | null>(null)
   const [search, setSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [dropdownsBusy, setDropdownsBusy] = useState(false)
+  const [dropdownsError, setDropdownsError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+
+  const branchNames = useMemo(() => new Map(branches.map((branch) => [branch.id, branch.name])), [branches])
+  const positionNames = useMemo(() => new Map(positions.map((p) => [p.id, p.name])), [positions])
 
   useEffect(() => {
     let active = true
@@ -72,19 +80,49 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
   useEffect(() => {
     let active = true
     void (async () => {
+      setDropdownsBusy(true)
+      setDropdownsError(null)
       try {
         const api = getElectronApi()
-        const [roleResult, branchResult] = await Promise.all([
+
+        // Load each dropdown independently so one failure doesn't block the others.
+        const [
+          roleResult,
+          branchResult,
+          positionResult,
+        ] = await Promise.allSettled([
           canManage ? api.rbac.assignableRoles(token ?? '') : Promise.resolve({ ok: true as const, data: [] }),
-          permissions.includes('branches.view') || mock
-            ? api.branches.list(token ?? '').catch(() => ({ ok: true as const, data: [] }))
-            : Promise.resolve({ ok: true as const, data: [] }),
+          canManage ? api.branches.list(token ?? '') : Promise.resolve({ ok: true as const, data: [] }),
+          canManage ? api.staff.positions.list(token ?? '') : Promise.resolve({ ok: true as const, data: [] }),
         ])
+
         if (!active) return
-        if (roleResult.ok) setRoles(roleResult.data)
-        if (branchResult.ok) setBranches(branchResult.data)
-      } catch {
-        // Optional lists stay empty; the screen still works.
+
+        if (roleResult.status === 'fulfilled' && roleResult.value.ok) {
+          setRoles(roleResult.value.data)
+        }
+        if (branchResult.status === 'fulfilled' && branchResult.value.ok) {
+          setBranches(branchResult.value.data)
+        } else if (branchResult.status === 'rejected') {
+          setDropdownsError(branchResult.reason instanceof Error
+            ? branchResult.reason.message
+            : 'Failed to load branches.')
+        } else if (branchResult.value && !branchResult.value.ok) {
+          setDropdownsError(branchResult.value.error || 'Failed to load branches.')
+        }
+        if (positionResult.status === 'fulfilled' && positionResult.value.ok) {
+          setPositions(positionResult.value.data)
+        } else if (positionResult.status === 'rejected') {
+          setDropdownsError(positionResult.reason instanceof Error
+            ? positionResult.reason.message
+            : 'Failed to load positions.')
+        } else if (positionResult.value && !positionResult.value.ok) {
+          setDropdownsError(positionResult.value.error || 'Failed to load positions.')
+        }
+      } catch (cause) {
+        setDropdownsError(cause instanceof Error ? cause.message : 'Failed to load dropdown data.')
+      } finally {
+        if (active) setDropdownsBusy(false)
       }
     })()
     return () => {
@@ -95,17 +133,24 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase()
     if (!term) return users
-    const branchNames = new Map(branches.map((branch) => [branch.id, branch.name]))
     return users.filter((user) =>
-      [user.fullName, user.username, user.email ?? '', user.employeeId ?? '', branchNames.get(user.branchId ?? -1) ?? '', ...user.roles.map(roleLabel)]
-        .some((value) => value.toLowerCase().includes(term)),
+      [
+        user.fullName,
+        user.username,
+        user.email ?? '',
+        user.employeeId ?? '',
+        branchNames.get(user.branchId ?? -1) ?? '',
+        positionNames.get(user.positionId ?? -1) ?? '',
+        ...user.roles.map(roleLabel),
+      ].some((value) => value.toLowerCase().includes(term)),
     )
-  }, [users, branches, search])
+  }, [users, branchNames, positionNames, search])
 
   const openCreate = () => {
     setForm({
       ...EMPTY_FORM,
       branchId: branches.length === 1 ? String(branches[0]!.id) : '',
+      positionId: '',
     })
     setError(null)
     setNotice(null)
@@ -120,6 +165,7 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
       phone: user.phone ?? '',
       employeeId: user.employeeId ?? '',
       branchId: user.branchId ? String(user.branchId) : '',
+      positionId: user.positionId ? String(user.positionId) : '',
       employmentStatus: user.employmentStatus ?? 'active',
       password: '',
       roleKeys: user.roles,
@@ -153,6 +199,7 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
     try {
       const api = getElectronApi()
       const branchId = form.branchId ? Number(form.branchId) : undefined
+      const positionId = form.positionId ? Number(form.positionId) : undefined
       if (form.id === null) {
         unwrap(
           await api.auth.createUser(token ?? '', {
@@ -163,6 +210,7 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
             employeeId: form.employeeId.trim() || undefined,
             employmentStatus: form.employmentStatus,
             branchId,
+            positionId,
             password: form.password,
             roleKeys: form.roleKeys,
           }),
@@ -177,6 +225,7 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
             employeeId: form.employeeId.trim(),
             employmentStatus: form.employmentStatus,
             branchId,
+            positionId,
             roleKeys: form.roleKeys,
           }),
         )
@@ -250,7 +299,14 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
 
       {error ? <div className="rbac-banner rbac-banner-error" role="alert">{error}</div> : null}
       {notice ? <div className="rbac-banner rbac-banner-success" role="status">{notice}</div> : null}
-
+      {dropdownsError ? (
+        <div className="rbac-banner rbac-banner-error" role="alert">
+          {dropdownsError}
+        </div>
+      ) : null}
+      {dropdownsBusy ? (
+        <div className="rbac-banner" role="status">Loading positions and branches…</div>
+      ) : null}
       <div className="rbac-toolbar">
         <input
           type="search"
@@ -267,6 +323,7 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
               <tr>
                 <th>Employee</th>
                 <th>Username</th>
+                <th>Position</th>
                 <th>Roles</th>
                 <th>Branch</th>
                 <th>Status</th>
@@ -281,11 +338,10 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
                     {user.employeeId ? <span className="rbac-muted"> · {user.employeeId}</span> : null}
                   </td>
                   <td>{user.username}</td>
+                  <td>{positionNames.get(user.positionId ?? -1) ?? '—'}</td>
                   <td>{user.roles.map(roleLabel).join(', ') || 'No role'}</td>
                   <td>
-                    {user.branchName ??
-                      branches.find((branch) => branch.id === user.branchId)?.name ??
-                      (user.branchId ? `Branch ${user.branchId}` : 'Global')}
+                    {user.branchName ?? branchNames.get(user.branchId ?? -1) ?? (user.branchId ? `Branch ${user.branchId}` : 'Global')}
                   </td>
                   <td>
                     <span className={`rbac-pill${user.isActive ? ' is-active' : ' is-inactive'}`}>
@@ -357,11 +413,29 @@ export function EmployeesPage({ token, permissions }: EmployeesPageProps) {
               </label>
               <label>
                 <span>Branch</span>
-                <select value={form.branchId} onChange={(event) => setForm({ ...form, branchId: event.target.value })}>
+                <select
+                  value={form.branchId}
+                  onChange={(event) => setForm({ ...form, branchId: event.target.value })}
+                  disabled={!canManage || form.id !== null}
+                >
                   <option value="">Default branch</option>
                   {branches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
+                    <option key={branch.id} value={branch.id} disabled={!branch.isActive}>
                       {branch.name}{branch.isActive ? '' : ' (inactive)'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Position</span>
+                <select
+                  value={form.positionId}
+                  onChange={(event) => setForm({ ...form, positionId: event.target.value })}
+                >
+                  <option value="">None</option>
+                  {positions.map((position) => (
+                    <option key={position.id} value={position.id}>
+                      {position.name}
                     </option>
                   ))}
                 </select>

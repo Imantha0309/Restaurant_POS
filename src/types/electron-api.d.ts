@@ -32,6 +32,8 @@ export interface PublicUser {
   pendingUsername?: string | null
   branchId?: number | null
   branchName?: string | null
+  positionId?: number | null
+  positionName?: string | null
   phone?: string
   employeeId?: string | null
   employmentStatus?: string
@@ -478,12 +480,12 @@ export interface ElectronApi {
     listUsers(token: string): Promise<IpcResult<PublicUser[]>>
     createUser(
       token: string,
-      input: { username: string; fullName: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; password: string; roleKeys: string[] },
+      input: { username: string; fullName: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; positionId?: number; password: string; roleKeys: string[] },
     ): Promise<IpcResult<PublicUser>>
     updateUser(
       token: string,
       userId: number,
-      input: { fullName?: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; roleKeys?: string[] },
+      input: { fullName?: string; email?: string; phone?: string; employeeId?: string; employmentStatus?: string; branchId?: number; positionId?: number; roleKeys?: string[] },
     ): Promise<IpcResult<PublicUser>>
     resetPassword(token: string, userId: number, newPassword: string): Promise<IpcResult<{ reset: boolean; userId: number }>>
     setUserActive(

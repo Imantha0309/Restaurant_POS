@@ -57,6 +57,7 @@ interface StoredUser {
   employeeId?: string | null
   employmentStatus?: string
   branchId?: number | null
+  positionId?: number | null
   password: string
   pin?: string
   mustChangePin?: boolean
@@ -2668,6 +2669,11 @@ export const browserMock: ElectronApi = {
         const role = MOCK_ROLES.find((item) => item.key === roleKey)
         for (const key of MOCK_ROLE_PERMISSIONS.get(role?.id ?? 0) ?? []) rolePerms.add(key)
       }
+      let positionId: number | null = null
+      if (input.positionId !== null && input.positionId !== undefined) {
+        if (typeof input.positionId !== 'number') return fail('Position id must be a whole number.')
+        positionId = input.positionId
+      }
       const user: StoredUser = {
         id,
         username: input.username,
@@ -2677,13 +2683,14 @@ export const browserMock: ElectronApi = {
         employeeId: input.employeeId ?? null,
         employmentStatus: input.employmentStatus ?? 'active',
         branchId: input.branchId ?? 1,
+        positionId,
         password: input.password,
         roles: input.roleKeys,
         permissions: [...rolePerms],
         isActive: true,
       }
       writeUsers([...users, user])
-      return ok({ id: user.id, username: user.username, fullName: user.fullName, email: user.email ?? null, phone: user.phone ?? '', employeeId: user.employeeId ?? null, employmentStatus: user.employmentStatus ?? 'active', branchId: user.branchId ?? 1, branchName: MOCK_BRANCHES.find((b) => b.id === user.branchId)?.name ?? null, roles: user.roles, permissions: user.permissions ?? [], isActive: true })
+      return ok({ id: user.id, username: user.username, fullName: user.fullName, email: user.email ?? null, phone: user.phone ?? '', employeeId: user.employeeId ?? null, employmentStatus: user.employmentStatus ?? 'active', branchId: user.branchId ?? 1, positionId: user.positionId ?? null, branchName: MOCK_BRANCHES.find((b) => b.id === user.branchId)?.name ?? null, positionName: user.positionId ? (readPositionStore().find((p) => p.id === user.positionId)?.name ?? null) : null, roles: user.roles, permissions: user.permissions ?? [], isActive: true })
     },
 
     async updateUser(_token, userId, input) {
@@ -2696,6 +2703,11 @@ export const browserMock: ElectronApi = {
         const role = MOCK_ROLES.find((item) => item.key === roleKey)
         for (const key of MOCK_ROLE_PERMISSIONS.get(role?.id ?? 0) ?? []) rolePerms.add(key)
       }
+      let positionId = existing.positionId ?? null
+      if (input.positionId !== undefined && input.positionId !== null) {
+        if (typeof input.positionId !== 'number') return fail('Position id must be a whole number.')
+        positionId = input.positionId
+      }
       const updated: StoredUser = {
         ...existing,
         fullName: input.fullName ?? existing.fullName,
@@ -2704,11 +2716,12 @@ export const browserMock: ElectronApi = {
         employeeId: input.employeeId ?? existing.employeeId,
         employmentStatus: input.employmentStatus ?? existing.employmentStatus,
         branchId: input.branchId ?? existing.branchId,
+        positionId,
         roles: roleKeys,
         permissions: [...rolePerms],
       }
       writeUsers(users.map((u) => (u.id === userId ? updated : u)))
-      return ok({ id: updated.id, username: updated.username, fullName: updated.fullName, email: updated.email ?? null, phone: updated.phone ?? '', employeeId: updated.employeeId ?? null, employmentStatus: updated.employmentStatus ?? 'active', branchId: updated.branchId ?? null, branchName: MOCK_BRANCHES.find((b) => b.id === updated.branchId)?.name ?? null, roles: updated.roles, isActive: updated.isActive })
+      return ok({ id: updated.id, username: updated.username, fullName: updated.fullName, email: updated.email ?? null, phone: updated.phone ?? '', employeeId: updated.employeeId ?? null, employmentStatus: updated.employmentStatus ?? 'active', branchId: updated.branchId ?? null, positionId: updated.positionId ?? null, branchName: MOCK_BRANCHES.find((b) => b.id === updated.branchId)?.name ?? null, positionName: updated.positionId ? (readPositionStore().find((p) => p.id === updated.positionId)?.name ?? null) : null, roles: updated.roles, isActive: updated.isActive })
     },
 
     async resetPassword(_token, userId, _newPassword) {

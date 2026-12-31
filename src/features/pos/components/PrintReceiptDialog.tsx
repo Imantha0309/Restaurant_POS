@@ -46,6 +46,10 @@ interface PrintReceiptDialogProps {
   thankYouMessage: string
   /** Opened from a barcode scan: the bill was already paid, so label it as a reprint. */
   initialReprint?: boolean
+  /** When true, prints the receipt automatically as soon as the dialog mounts. */
+  autoPrint?: boolean
+  /** Reports the outcome of an automatic print so the caller can handle success/failure. */
+  onPrintResult?: (result: { printed: boolean; reason: string | null }) => void
   onClose: () => void
 }
 
@@ -56,6 +60,8 @@ export function PrintReceiptDialog({
   terminalId,
   thankYouMessage,
   initialReprint = false,
+  autoPrint = false,
+  onPrintResult,
   onClose,
 }: PrintReceiptDialogProps) {
   const [paperWidth, setPaperWidth] = useState<PaperWidth>(readPaperWidth)
@@ -67,6 +73,7 @@ export function PrintReceiptDialog({
   const [printing, setPrinting] = useState(false)
   const [printNote, setPrintNote] = useState<string | null>(null)
   const scanRef = useRef<HTMLInputElement>(null)
+  const autoPrinted = useRef(false)
 
   // The receipt is portalled to <body> so `@media print` can hide the whole app
   // and leave nothing but the thermal receipt on the page.
@@ -118,11 +125,62 @@ export function PrintReceiptDialog({
     return heightMm
   }, [measureReceiptHeight, paperWidth])
 
+  const performPrint = useCallback(async (): Promise<{ printed: boolean; reason: string | null }> => {
+    const heightMm = applyPageSize()
+    setPrintNote(null)
+
+    // Give the freshly injected @page rule a frame to take effect.
+    await nextPaint()
+
+    const bridge = usingBrowserMock() ? null : getElectronApi().printer
+    if (!bridge) {
+      window.print()
+      return { printed: true, reason: null }
+    }
+
+    setPrinting(true)
+    try {
+      const result = unwrap(await bridge.printReceipt({ paperWidth, heightMm }))
+      if (result.printed) {
+        setPrintNote('Receipt sent to the printer.')
+        return { printed: true, reason: null }
+      } else if (result.reason && !/cancel/i.test(result.reason)) {
+        setPrintNote(`Could not print: ${result.reason}`)
+        return { printed: false, reason: result.reason }
+      } else {
+        setPrintNote('Printing was cancelled.')
+        return { printed: false, reason: null }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not print the receipt.'
+      setPrintNote(message)
+      return { printed: false, reason: message }
+    } finally {
+      setPrinting(false)
+    }
+  }, [applyPageSize, paperWidth, setPrinting, setPrintNote])
+
+  const handlePrint = async () => {
+    const result = await performPrint()
+    onPrintResult?.(result)
+  }
+
   // Keep the page size in sync so Ctrl+P and the Print button both match the roll.
   useEffect(() => {
     if (!printRoot) return
     applyPageSize()
   }, [applyPageSize, printRoot, activeSale])
+
+  // Auto-print as soon as the dialog mounts (after a successful payment). The
+  // print root and page size must be ready first. Only print once per mount so
+  // re-renders don't retrigger printing.
+  useEffect(() => {
+    if (!autoPrint || !printRoot || autoPrinted.current) return
+    autoPrinted.current = true
+    performPrint().then((result) => {
+      onPrintResult?.(result)
+    })
+  }, [autoPrint, printRoot, performPrint, onPrintResult])
 
   useEffect(() => () => {
     document.getElementById(PAGE_STYLE_ID)?.remove()
@@ -167,36 +225,6 @@ export function PrintReceiptDialog({
     setScanError(null)
     setScanValue('')
     scanRef.current?.blur()
-  }
-
-  const handlePrint = async () => {
-    const heightMm = applyPageSize()
-    setPrintNote(null)
-
-    // Give the freshly injected @page rule a frame to take effect.
-    await nextPaint()
-
-    const bridge = usingBrowserMock() ? null : getElectronApi().printer
-    if (!bridge) {
-      window.print()
-      return
-    }
-
-    setPrinting(true)
-    try {
-      const result = unwrap(await bridge.printReceipt({ paperWidth, heightMm }))
-      if (result.printed) {
-        setPrintNote('Receipt sent to the printer.')
-      } else if (result.reason && !/cancel/i.test(result.reason)) {
-        setPrintNote(`Could not print: ${result.reason}`)
-      } else {
-        setPrintNote('Printing was cancelled.')
-      }
-    } catch (error) {
-      setPrintNote(error instanceof Error ? error.message : 'Could not print the receipt.')
-    } finally {
-      setPrinting(false)
-    }
   }
 
   return (

@@ -28,7 +28,7 @@ SELECT r.id, p.id FROM roles r
 JOIN permissions p ON p.key IN (
   'app.access', 'users.view', 'users.manage', 'roles.manage', 'features.manage',
   'settings.view', 'settings.manage', 'audit.view', 'backup.create',
-  'backup.restore'
+  'backup.restore', 'staff.view', 'branches.view'
 )
 WHERE r.key IN ('owner', 'system_admin');
 
