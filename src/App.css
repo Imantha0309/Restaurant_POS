@@ -362,11 +362,26 @@ body,
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) clamp(20rem, 23vw, 24rem);
+  /* Three columns: Menu 38% | Current Order 31% | Bill & Actions 31%. */
+  grid-template-columns: minmax(0, 38fr) minmax(0, 31fr) minmax(0, 31fr);
   overflow: hidden;
 }
 
+/* Column 1: category rail + menu pane. */
+.pos-menu-column {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.pos-menu-column .pos-category-sidebar {
+  flex: 0 0 auto;
+  width: 9.25rem;
+}
+
 .pos-menu-pane {
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -376,11 +391,12 @@ body,
   overflow: hidden;
 }
 
-.pos-menu-pane-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+.pos-menu-pane-head { flex: 0 0 auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; }
 .pos-menu-title { margin: 0; font-size: 1.25rem; font-weight: 800; color: var(--pos-text); }
 .pos-menu-subtitle { margin: 0.2rem 0 0; font-size: 0.8rem; color: var(--pos-muted); }
 
 .pos-filter-row {
+  flex: 0 0 auto;
   display: flex;
   gap: 0.35rem;
   overflow-x: auto;
@@ -410,8 +426,8 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  padding: 1rem 0.875rem;
+  gap: 0.85rem;
+  padding: 0.875rem 0.75rem;
   border-right: 1px solid var(--pos-border);
   background: var(--pos-surface);
   overflow-y: auto;
@@ -463,6 +479,7 @@ body,
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 0.5rem;
   padding-right: 2px;
@@ -580,8 +597,7 @@ body,
 }
 
 .product-info {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -831,9 +847,12 @@ body,
 }
 
 .quick-serve-copy small {
+  overflow: hidden;
   color: var(--pos-price);
   font-size: 0.75rem;
   font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quick-serve-card kbd {
@@ -871,6 +890,7 @@ body,
 
 .ledger-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
@@ -893,6 +913,20 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.order-type-chip {
+  min-height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  border: 1px solid var(--pos-primary-soft);
+  border-radius: 999px;
+  background: var(--pos-primary-soft);
+  color: var(--pos-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .ledger-header > div > span:last-child {
   display: block;
   margin-top: 0.15rem;
@@ -902,6 +936,7 @@ body,
 
 .ledger-header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
 }
@@ -1140,7 +1175,7 @@ body,
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.15rem 0;
+  padding: 0.22rem 0;
   color: var(--pos-muted);
   font-size: 0.8125rem;
 }
@@ -1170,8 +1205,8 @@ body,
 }
 
 .summary-row.is-total {
-  margin-top: 0.35rem;
-  padding-top: 0.5rem;
+  margin-top: 0.45rem;
+  padding-top: 0.6rem;
   border-top: 1px solid var(--pos-border);
 }
 
@@ -1196,21 +1231,61 @@ body,
   padding-top: 0.75rem;
 }
 
+/* Column 2 + 3 split: order on the left, bill and payment on the right. */
+.pos-order-column .ledger-lines {
+  border-bottom: 0;
+}
+
+.pos-billing-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pos-billing-column .bill-summary {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* Total sits just above the payment options, like the bottom of a receipt. */
+.pos-billing-column .summary-row.is-total {
+  margin-top: auto;
+}
+
+/* Keep the payment actions and Proceed to Payment button at the bottom. */
+.pos-billing-column .payment-section {
+  margin-top: auto;
+  padding-bottom: 1rem;
+}
+
+.pos-billing-column .summary-row {
+  padding: 0.32rem 0;
+}
+
+.pos-billing-column .summary-row.is-total strong {
+  font-size: 1.5rem;
+}
+
 .payment-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.4rem;
+  gap: 0.45rem;
   margin-top: 0.5rem;
 }
 
 .payment-actions button {
   position: relative;
-  min-height: 3rem;
+  min-height: 3.25rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
+  gap: 0.3rem;
   padding: 0.4rem 0.25rem;
   border: 1px solid var(--pos-border);
   border-radius: 10px;
@@ -1218,12 +1293,19 @@ body,
   color: var(--pos-muted);
   font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.1;
+}
+
+.payment-actions button svg {
+  flex: 0 0 auto;
 }
 
 .payment-actions button span {
   display: block;
-  line-height: 1.1;
+  max-width: 100%;
+  line-height: 1.15;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .payment-actions button:hover:not(:disabled) {
@@ -1237,13 +1319,15 @@ body,
   cursor: not-allowed;
 }
 
+/* Void is destructive: keep it quiet until hovered, so it does not compete
+   with the primary Pay button or sit next to Hold as a loud red target. */
 .payment-actions .payment-action-void {
-  border-color: var(--pos-danger);
-  background: var(--pos-danger-soft);
+  border-color: var(--pos-border);
+  background: var(--pos-surface);
   color: var(--pos-danger);
 }
 
-.payment-actions .payment-action-void:hover,
+.payment-actions .payment-action-void:hover:not(:disabled),
 .payment-actions .payment-action-void:focus-visible {
   border-color: var(--pos-danger);
   background: var(--pos-danger-soft);
@@ -1279,17 +1363,17 @@ body,
 .payment-methods {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.4rem;
-  margin-top: 0.5rem;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
 }
 
 .payment-method {
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: 3rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
   padding: 0 0.5rem;
   border: 1px solid var(--pos-border);
   border-radius: 10px;
@@ -1297,6 +1381,7 @@ body,
   color: var(--pos-muted);
   font-size: 0.8125rem;
   font-weight: 600;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
 }
 
 .payment-method svg {
@@ -1304,6 +1389,7 @@ body,
 }
 
 .payment-method span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1315,10 +1401,18 @@ body,
   color: var(--pos-text);
 }
 
+/* Selected method is a soft highlight, not a solid fill, so the Pay button
+   stays the one primary action in the panel. */
 .shell-app.has-pos-view .payment-method.is-selected {
   border-color: var(--pos-primary);
-  background: var(--pos-primary);
-  color: var(--pos-on-primary);
+  background: var(--pos-primary-soft);
+  color: var(--pos-primary);
+  font-weight: 700;
+}
+
+.shell-app.has-pos-view .payment-method.is-selected:hover {
+  background: var(--pos-primary-soft);
+  color: var(--pos-primary);
 }
 
 .charge-button {
@@ -1327,8 +1421,9 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.55rem;
   margin-top: 0.5rem;
+  padding: 0.5rem 1rem;
   border: 1px solid var(--pos-primary);
   border-radius: 12px;
   background: var(--pos-primary);
@@ -1336,8 +1431,22 @@ body,
   font-size: 1.0625rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  box-shadow: none;
+  box-shadow: var(--pos-shadow-raised);
   transition: background 0.16s ease;
+}
+
+.charge-button-label {
+  white-space: nowrap;
+}
+
+.charge-button-total {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--pos-on-primary-soft);
+  color: var(--pos-on-primary);
+  font-size: 0.9375rem;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .charge-button:hover:not(:disabled) {
@@ -1407,18 +1516,30 @@ body,
 /* ---------------- Width breakpoints ---------------- */
 
 @media (max-width: 1600px) {
-  .product-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .shell-app.has-pos-view .shell-top-search {
     max-width: 180px;
   }
 }
 
+/* Tablet landscape: keep all three columns, tighten paddings and the category rail. */
 @media (max-width: 1240px) {
   .pos-workspace {
-    grid-template-columns: 180px minmax(0, 1fr) 19rem;
+    grid-template-columns: minmax(0, 37fr) minmax(0, 31.5fr) minmax(0, 31.5fr);
+  }
+
+  .pos-menu-column .pos-category-sidebar {
+    width: 7.5rem;
+    padding: 0.75rem 0.6rem;
+  }
+
+  .pos-menu-pane {
+    padding: 0.85rem 0.9rem;
+    gap: 0.75rem;
+  }
+
+  .pos-ledger .ledger-section {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
   }
 
   .pos-command-header {
@@ -1433,7 +1554,32 @@ body,
 
 @media (max-width: 1080px) {
   .product-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pos-menu-column .pos-category-sidebar {
+    width: 6.75rem;
+  }
+
+  .pos-ledger .ledger-section {
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+  }
+
+  .payment-method {
+    gap: 0.3rem;
+    padding: 0 0.35rem;
+    font-size: 0.75rem;
+  }
+
+  .charge-button {
+    padding: 0.5rem 0.6rem;
+    font-size: 0.9375rem;
+    gap: 0.4rem;
+  }
+
+  .charge-button-total {
+    font-size: 0.8125rem;
   }
 
   .shell-app.has-pos-view .shell-top-search,
@@ -1446,18 +1592,40 @@ body,
   }
 }
 
+/* Tablet portrait / narrow: stack the three sections, scroll inside the POS. */
 @media (max-width: 860px) {
   .pos-workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    align-content: start;
     overflow-y: auto;
   }
 
-  .pos-category-sidebar {
+  .pos-menu-column {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .pos-menu-column .pos-category-sidebar {
+    width: auto;
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
     border-right: 0;
     border-bottom: 1px solid var(--pos-border);
-    padding: 0.75rem 1rem;
+    padding: 0.6rem 0.75rem;
+    overflow-x: auto;
     overflow-y: visible;
+  }
+
+  .pos-category-sidebar-head {
+    flex: 0 0 auto;
+  }
+
+  .pos-category-sidebar-head span {
+    display: none;
   }
 
   .pos-category-list, .pos-category-chip-list {
@@ -1469,19 +1637,43 @@ body,
   .pos-category-tab, .pos-category-chip {
     width: auto;
     flex: 0 0 auto;
+    min-height: 40px;
+  }
+
+  .pos-menu-pane {
+    overflow: visible;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-y: visible;
   }
 
   .pos-ledger {
     border-top: 1px solid var(--pos-border);
     border-left: 0;
+    overflow: visible;
+  }
+
+  .pos-billing-column {
+    overflow: visible;
+  }
+
+  .pos-billing-column .bill-summary {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .pos-billing-column .summary-row.is-total {
+    margin-top: 0.45rem;
+  }
+
+  .pos-billing-column .payment-section {
+    margin-top: 0.5rem;
   }
 
   .order-lines {
     max-height: 16rem;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

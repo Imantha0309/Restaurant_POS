@@ -16,10 +16,10 @@ interface PaymentMethodsProps {
   total: number
 }
 
-const METHODS: Array<{ key: PaymentMethodKey; label: string; icon: PosIconName }> = [
-  { key: 'cash', label: 'Cash Tender', icon: 'cash' },
-  { key: 'lanka-qr', label: 'LankaQR', icon: 'qr' },
-  { key: 'card', label: 'Card', icon: 'card' },
+const METHODS: Array<{ key: PaymentMethodKey; label: string; title: string; icon: PosIconName }> = [
+  { key: 'cash', label: 'Cash', title: 'Cash tender', icon: 'cash' },
+  { key: 'lanka-qr', label: 'LankaQR', title: 'LankaQR', icon: 'qr' },
+  { key: 'card', label: 'Card', title: 'Card', icon: 'card' },
 ]
 
 /** Bottom of the ledger: secondary order actions, then the large Pay button. */
@@ -44,6 +44,8 @@ export function PaymentMethods({
             key={method.key}
             type="button"
             className={`payment-method${value === method.key ? ' is-selected' : ''}`}
+            title={method.title}
+            aria-label={method.title}
             onClick={() => onChange(method.key)}
             aria-pressed={value === method.key}
           >
@@ -62,8 +64,8 @@ export function PaymentMethods({
           onClick={onSendToKitchen}
           disabled={!canSend}
         >
-          <PosIcon name="kitchen" size={14} />
-          <span>Send</span>
+          <PosIcon name="kitchen" size={16} />
+          <span>Send to Kitchen</span>
         </button>
         <button
           type="button"
@@ -73,7 +75,7 @@ export function PaymentMethods({
           onClick={onRecall}
           disabled={heldCount === 0}
         >
-          <PosIcon name="clock" size={14} />
+          <PosIcon name="clock" size={16} />
           <span>Recall{heldCount > 0 ? ` (${heldCount})` : ''}</span>
         </button>
         <button
@@ -84,7 +86,7 @@ export function PaymentMethods({
           onClick={onHold}
           disabled={!hasItems}
         >
-          <PosIcon name="layers" size={14} />
+          <PosIcon name="layers" size={16} />
           <span>Hold</span>
         </button>
         <button
@@ -95,7 +97,7 @@ export function PaymentMethods({
           onClick={onVoid}
           disabled={!hasItems}
         >
-          <PosIcon name="close" size={14} />
+          <PosIcon name="close" size={16} />
           <span>Void</span>
         </button>
       </div>
@@ -108,7 +110,8 @@ export function PaymentMethods({
         title={hasItems ? 'Continue to payment' : 'Add items to continue'}
       >
         <PosIcon name="arrowRight" size={18} />
-        Pay {formatLkr(total)}
+        <span className="charge-button-label">Proceed to Payment</span>
+        <span className="charge-button-total">{formatLkr(total)}</span>
       </button>
     </section>
   )

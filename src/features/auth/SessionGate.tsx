@@ -9,8 +9,9 @@ import { LoginPage } from './LoginPage'
 export function SessionGate() {
   const auth = useAuth()
 
-  // While a sign-in is being restored, never run the route guard on empty data.
-  if (auth.token && !auth.identity) {
+  // While a saved session is being checked, never run the route guard on empty
+  // data and never show the login page for a moment.
+  if (auth.status === 'initializing' || (auth.token && !auth.identity)) {
     return (
       <div className="login-splash" role="status">
         Signing in…
@@ -18,7 +19,7 @@ export function SessionGate() {
     )
   }
 
-  if (!auth.token || !auth.identity) {
+  if (auth.status !== 'authenticated' || !auth.token || !auth.identity) {
     return (
       <LoginPage
         onLogin={auth.login}
@@ -27,6 +28,7 @@ export function SessionGate() {
         onListPinUsers={auth.listPinUsers}
         onUnlockUser={auth.unlockUser}
         onSetup={auth.setupOwner}
+        initialNotice={auth.sessionNotice}
       />
     )
   }

@@ -20,6 +20,8 @@ interface LoginPageProps {
   ) => Promise<{ unlocked: boolean; userId: number }>
   onSetup: (input: { username: string; fullName: string; password: string }) => Promise<unknown>
   onSignedIn?: () => void
+  /** Shown once on open, for example when the last session expired. */
+  initialNotice?: string | null
 }
 
 type Step =
@@ -65,12 +67,13 @@ export function LoginPage({
   onUnlockUser,
   onSetup,
   onSignedIn,
+  initialNotice = null,
 }: LoginPageProps) {
   const [users, setUsers] = useState<PinUser[] | null>(null)
   const [step, setStep] = useState<Step>('roles')
   const [roleKey, setRoleKey] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(initialNotice)
   const [busy, setBusy] = useState(false)
   const [selectedUser, setSelectedUser] = useState<PinUser | null>(null)
   const [pin, setPin] = useState('')

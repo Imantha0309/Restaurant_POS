@@ -5,6 +5,7 @@ import { PosIcon } from './PosIcon'
 interface CurrentLedgerProps {
   lines: OrderLine[]
   itemCount: number
+  orderTypeLabel?: string
   onIncrease: (id: string) => void
   onDecrease: (id: string) => void
   onRemove: (id: string) => void
@@ -15,6 +16,7 @@ interface CurrentLedgerProps {
 export function CurrentLedger({
   lines,
   itemCount,
+  orderTypeLabel,
   onIncrease,
   onDecrease,
   onRemove,
@@ -30,6 +32,7 @@ export function CurrentLedger({
           <span>{itemCount} items</span>
         </div>
         <div className="ledger-header-actions">
+          {orderTypeLabel ? <span className="order-type-chip">{orderTypeLabel}</span> : null}
           <span className="kitchen-status">Kitchen · Ready</span>
           <button
             type="button"

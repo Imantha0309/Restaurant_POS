@@ -877,9 +877,24 @@
 }
 
 .shell-content.is-pos {
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 0;
   background: var(--bg);
+}
+
+/* The POS page fills the viewport: its own panes scroll, not the shell. */
+.shell-content.is-pos .shell-page-transition {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.shell-content.is-pos .pos-shell {
+  height: 100%;
+  min-height: 0;
 }
 
 .shell-content.is-tables {

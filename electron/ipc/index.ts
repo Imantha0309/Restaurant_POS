@@ -158,16 +158,57 @@ function backupDirectory(): string {
   }; return getPlatform().paths.backupsDir
 }
 
+// The session token stays in the main-process credential store (encrypted with
+// the platform cipher when available). The renderer gets it back only after
+// the backend validates it again.
+const SESSION_TOKEN_CREDENTIAL = 'auth.session'
+
+function rememberSessionToken(token: string): void {
+  try {
+    getPlatform().credentials.write(SESSION_TOKEN_CREDENTIAL, token)
+  } catch {
+    // Sign-in still works when storage is unavailable; only refresh restore is skipped.
+  }
+}
+
+function readRememberedSessionToken(): string | null {
+  try {
+    return getPlatform().credentials.read(SESSION_TOKEN_CREDENTIAL)
+  } catch {
+    return null
+  }
+}
+
+function forgetSessionToken(): void {
+  try {
+    getPlatform().credentials.remove(SESSION_TOKEN_CREDENTIAL)
+  } catch {
+    // Removing an absent token is not an error.
+  }
+}
+
 export function registerIpcHandlers(): void {
   ipcMain.handle('auth:hashPolicy', () => handleIpc(() => ({ algorithm: 'scrypt', keyLength: 64 })))
 
   ipcMain.handle('auth:setupOwner', (_event, input: unknown) => handleIpc(() => { if (typeof input !== 'object' || input === null) { throw new Error('Invalid setup details.') }; const value = input as Record<string, unknown>; return setupOwner({ username: value.username, fullName: value.fullName, password: value.password }) }))
 
-  ipcMain.handle('auth:login', (_event, username: unknown, password: unknown) => handleIpc(() => login(username, password)))
+  ipcMain.handle('auth:login', (_event, username: unknown, password: unknown) => handleIpc(() => { const session = login(username, password); rememberSessionToken(session.token); return session }))
 
-  ipcMain.handle('auth:logout', (_event, token: unknown) => handleIpc(() => { logoutSession(token); return { signedOut: true } }))
+  ipcMain.handle('auth:logout', (_event, token: unknown) => handleIpc(() => { logoutSession(token); forgetSessionToken(); return { signedOut: true } }))
 
   ipcMain.handle('auth:session', (_event, token: unknown) => handleIpc(() => validateSession(token)))
+
+  ipcMain.handle('auth:restore', () => handleIpc(() => {
+    const token = readRememberedSessionToken()
+    if (!token) return null
+    try {
+      const identity = validateSession(token)
+      return { token, identity }
+    } catch (error) {
+      forgetSessionToken()
+      throw error
+    }
+  }))
 
   ipcMain.handle('auth:listUsers', (_event, token: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.view'); return listUsers(actor) }))
 
@@ -181,7 +222,7 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('auth:listPinUsers', () => handleIpc(() => listPinUsers()))
 
-  ipcMain.handle('auth:loginPin', (_event, userId: unknown, pin: unknown) => handleIpc(() => loginWithPin(userId, pin)))
+  ipcMain.handle('auth:loginPin', (_event, userId: unknown, pin: unknown) => handleIpc(() => { const session = loginWithPin(userId, pin); rememberSessionToken(session.token); return session }))
 
   ipcMain.handle('auth:setPin', (_event, token: unknown, userId: unknown, pin: unknown) => handleIpc(() => { const actor = requirePermission(token, 'users.manage'); return setPin(userId, pin, actor) }))
 

@@ -477,6 +477,8 @@ export interface ElectronApi {
     login(username: string, password: string): Promise<IpcResult<{ token: string; identity: AuthIdentity }>>
     logout(token: string): Promise<IpcResult<{ signedOut: boolean }>>
     session(token: string): Promise<IpcResult<AuthIdentity>>
+    /** Return the saved session after the main process validates it, or null when there is none. */
+    restore(): Promise<IpcResult<{ token: string; identity: AuthIdentity } | null>>
     listUsers(token: string): Promise<IpcResult<PublicUser[]>>
     createUser(
       token: string,

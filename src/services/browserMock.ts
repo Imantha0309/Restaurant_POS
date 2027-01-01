@@ -43,6 +43,7 @@ import { SAMPLE_TABLES_SNAPSHOT } from '../features/tables/data/sampleData'
 // ΓöÇΓöÇ Storage keys ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const USERS_KEY = 'mock_users'
 const SESSIONS_KEY = 'mock_sessions'
+const CURRENT_SESSION_KEY = 'mock_current_session'
 const CUSTOMERS_KEY = 'mock_customers'
 const DEVICES_KEY = 'mock_devices'
 const FINANCE_KEY = 'mock_finance_state_v1'
@@ -355,6 +356,20 @@ function readSessions(): SessionStore {
 
 function writeSessions(sessions: SessionStore): void {
   localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
+}
+
+// Keeps the signed-in token across reloads in the browser demo. Only the
+// random session token is stored, never the password or PIN.
+function rememberBrowserSession(token: string): void {
+  try { localStorage.setItem(CURRENT_SESSION_KEY, token) } catch { /* ignore */ }
+}
+
+function forgetBrowserSession(): void {
+  try { localStorage.removeItem(CURRENT_SESSION_KEY) } catch { /* ignore */ }
+}
+
+function readBrowserSessionToken(): string | null {
+  try { return localStorage.getItem(CURRENT_SESSION_KEY) } catch { return null }
 }
 
 function makeToken(): string {
@@ -2619,6 +2634,7 @@ export const browserMock: ElectronApi = {
       const sessions = readSessions()
       sessions[token] = identity
       writeSessions(sessions)
+      rememberBrowserSession(token)
       return ok({ token, identity })
     },
 
@@ -2626,6 +2642,7 @@ export const browserMock: ElectronApi = {
       const sessions = readSessions()
       delete sessions[token]
       writeSessions(sessions)
+      forgetBrowserSession()
       return ok({ signedOut: true })
     },
 
@@ -2640,6 +2657,22 @@ export const browserMock: ElectronApi = {
         writeSessions(sessions)
       }
       return ok(refreshed)
+    },
+
+    async restore() {
+      const token = readBrowserSessionToken()
+      if (!token) return ok(null)
+      const sessions = readSessions()
+      const identity = sessions[token]
+      const user = identity ? readUsers().find((u) => u.id === identity.userId && u.isActive) : undefined
+      if (!identity || !user) {
+        forgetBrowserSession()
+        return fail('Your session has expired. Please sign in again.')
+      }
+      const refreshed = identityFromUser(user)
+      sessions[token] = refreshed
+      writeSessions(sessions)
+      return ok({ token, identity: refreshed })
     },
 
     async listUsers() {
@@ -2753,6 +2786,7 @@ export const browserMock: ElectronApi = {
       const sessions = readSessions()
       sessions[token] = identity
       writeSessions(sessions)
+      rememberBrowserSession(token)
       return ok({ token, identity, mustChangePin: Boolean(user.mustChangePin) })
     },
 

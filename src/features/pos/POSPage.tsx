@@ -26,7 +26,7 @@ import {
 import { CheckoutDialog, type CheckoutPayload } from './components/CheckoutDialog'
 import { ProductOptionsDialog } from './components/ProductOptionsDialog'
 import { RecallDialog } from './components/RecallDialog'
-import { FILTER_CHIPS } from './data/sampleData'
+import { FILTER_CHIPS, ORDER_TYPES } from './data/sampleData'
 import { filterProducts } from './filterProducts'
 import { archiveBill, findArchivedBill } from './bill-archive'
 import {
@@ -98,6 +98,10 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     restoredDraft
       ? { orderType: restoredDraft.orderType, paymentMethod: restoredDraft.paymentMethod }
       : undefined,
+  )
+  const orderTypeLabel = useMemo(
+    () => ORDER_TYPES.find((type) => type.key === ui.orderType)?.label ?? 'Dine-In',
+    [ui.orderType],
   )
   const { products, categories: menuCategories } = useProductCatalog(token)
   const categoryOptions = useMemo(
@@ -515,13 +519,14 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
         {notice ? <div className="pos-notice" role="status" aria-live="polite">{notice}</div> : null}
 
         <div className="pos-workspace">
-          <CategorySidebar
-            categories={categoryOptions}
-            activeCategory={ui.category}
-            onCategoryChange={ui.setCategory}
-          />
+          <div className="pos-menu-column">
+            <CategorySidebar
+              categories={categoryOptions}
+              activeCategory={ui.category}
+              onCategoryChange={ui.setCategory}
+            />
 
-          <main className="pos-menu-pane">
+            <main className="pos-menu-pane">
             <div className="pos-menu-pane-head">
               <div>
                 <h2 className="pos-menu-title">Menu</h2>
@@ -547,19 +552,24 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
             </div>
 
             <ProductGrid products={filteredProducts} onAdd={addProductToOrder} />
-            <QuickServe items={quickServeItems} onAdd={order.addQuickServe} />
-          </main>
+              <QuickServe items={quickServeItems} onAdd={order.addQuickServe} />
+            </main>
+          </div>
 
-          <aside className="pos-ledger" aria-label="Order ledger and payment">
+          <aside className="pos-ledger pos-order-column" aria-label="Current order">
             <CurrentLedger
               lines={order.lines}
               itemCount={order.itemCount}
+              orderTypeLabel={orderTypeLabel}
               onIncrease={order.increaseQuantity}
               onDecrease={order.decreaseQuantity}
               onRemove={order.removeLine}
               onClear={handleClear}
               onUpdateModifier={order.updateModifier}
             />
+          </aside>
+
+          <aside className="pos-ledger pos-billing-column" aria-label="Bill summary and payment">
             <BillSummary
               totals={order.totals}
               serviceChargeLabel={billing.serviceChargeEnabled ? `${billing.serviceChargeRate}%` : 'Disabled'}

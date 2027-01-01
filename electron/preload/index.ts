@@ -173,6 +173,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     login: (username: string, password: string): Promise<IpcResult<{ token: string; identity: AuthIdentity }>> => ipcRenderer.invoke('auth:login', username, password),
     logout: (token: string): Promise<IpcResult<{ signedOut: boolean }>> => ipcRenderer.invoke('auth:logout', token),
     session: (token: string): Promise<IpcResult<AuthIdentity>> => ipcRenderer.invoke('auth:session', token),
+    restore: (): Promise<IpcResult<{ token: string; identity: AuthIdentity } | null>> => ipcRenderer.invoke('auth:restore'),
     listUsers: (token: string): Promise<IpcResult<Array<{
       id: number
       username: string
