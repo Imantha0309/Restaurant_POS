@@ -1248,3 +1248,37 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Waiter ordering view: no cashier bill or payment controls.
+   Give the order list and the remaining panel more room. */
+.cm-grid.is-waiter {
+  grid-template-columns: minmax(0, 17fr) minmax(0, 46fr) minmax(0, 37fr);
+}
+
+.cm-order.is-waiter {
+  gap: 10px;
+}
+
+.cm-order.is-waiter .cm-order-items {
+  padding-bottom: 2px;
+}
+
+.cm-order.is-waiter .cm-actions {
+  margin-top: auto;
+  gap: 8px;
+}
+
+.cm-order.is-waiter .cm-send-btn {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.cm-order.is-waiter .cm-actions-row .cm-btn {
+  min-height: 46px;
+}
+
+@media (max-width: 1100px) {
+  .cm-grid.is-waiter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

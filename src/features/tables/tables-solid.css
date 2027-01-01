@@ -2252,3 +2252,132 @@
 .tables-page .tables-order-totals {
   margin-top: 0;
 }
+
+/* ============================================================
+   Layout fix: the floor plan must use the available width.
+   Waiter and cashier roles show the floor plan alone; the older
+   .tables-workspace.is-waiter rule lost to the 3-panel rule above.
+   ============================================================ */
+
+.tables-page {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.tables-page *,
+.tables-page *::before,
+.tables-page *::after {
+  box-sizing: border-box;
+}
+
+/* Floor-plan-only roles: one full-width column, full height. */
+.tables-page .tables-workspace.is-waiter {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+}
+
+.tables-page .tables-panel {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+
+/* Floor plan canvas fills the remaining space. */
+.tables-page .tables-floor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tables-page .tables-canvas-wrap {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Area tabs: show all tabs; wrap instead of clipping in narrow widths. */
+.tables-page .tables-zone-tabs {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  overflow-x: visible;
+  max-width: 100%;
+}
+
+.tables-page .tables-zone-tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Floor plan toolbar: one aligned row that wraps only when needed. */
+.tables-page .tables-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tables-page .tables-floor-search {
+  flex: 1 1 160px;
+  min-width: 130px;
+  max-width: 300px;
+}
+
+.tables-page .tables-status-filters {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+
+.tables-page .tables-zoom,
+.tables-page .tables-view-toggle {
+  flex: 0 0 auto;
+}
+
+.tables-page .tables-floor-header {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.tables-page .tables-floor-header-actions {
+  flex-wrap: wrap;
+}
+
+/* Responsive card grid: consistent cards, multiple columns at any desktop width. */
+.tables-page .tables-grid-view {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  justify-content: stretch;
+  align-content: start;
+  gap: 12px;
+  padding: 12px;
+}
+
+.tables-page .tables-card {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 124px;
+}
+
+@media (max-width: 1280px) {
+  .tables-page .tables-workspace.is-waiter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tables-page .tables-grid-view {
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .tables-page .tables-grid-view {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}

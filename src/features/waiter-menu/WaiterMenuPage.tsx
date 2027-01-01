@@ -263,7 +263,7 @@ export function WaiterMenuPage({ token, settings, cashierName }: WaiterMenuPageP
     setSubmitBusy(true)
     setError(null)
     try {
-      await api.tables.orders.sendToKitchen(token!, orderId, { allowShortage: false, reason: '' })
+      await api.tables.orders.sendToKitchen(token!, orderId)
       setNotice('Order sent to the kitchen.')
       setKitchenSubmitOpen(false)
       setOrderId(null)

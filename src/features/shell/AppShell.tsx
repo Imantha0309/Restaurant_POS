@@ -309,6 +309,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
       settings={settings}
       cashierName={identity?.fullName ?? ''}
       permissions={permissions}
+      identity={identity}
     />,
   )
   const deliveryOrdersPage =

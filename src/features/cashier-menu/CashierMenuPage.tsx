@@ -40,6 +40,7 @@ import { getElectronApi, unwrap } from '../../services/ipc'
 import { FoodImage } from '../pos/components/FoodImage'
 import { useProductCatalog } from '../pos/hooks/useProductCatalog'
 import type { BillTotals, PaymentMethodKey, Product } from '../pos/types'
+import type { AuthIdentity } from '../../types/electron-api'
 import { CheckoutDialog, type CheckoutPayload } from '../pos/components/CheckoutDialog'
 import type { DiningTableRecord, TableOrderRecord, TablesSnapshot } from '../tables/types'
 import './cashier-menu.css'
@@ -49,6 +50,7 @@ interface CashierMenuPageProps {
   settings: Record<string, unknown>
   cashierName: string
   permissions: string[]
+  identity: AuthIdentity | null
 }
 
 type OrderTypeKey = 'dine-in' | 'takeaway' | 'delivery'
@@ -490,8 +492,14 @@ function CustomizeDialog({
   )
 }
 
-export function CashierMenuPage({ token, settings, cashierName, permissions }: CashierMenuPageProps) {
+export function CashierMenuPage({ token, settings, cashierName, permissions, identity }: CashierMenuPageProps) {
   const api = getElectronApi()
+  // Waiter-only accounts get the ordering view without cashier billing or payment controls.
+  // Multi-role accounts that include a cashier/management role keep the full view.
+  const roles = identity?.roles ?? []
+  const isWaiter =
+    roles.includes('waiter') &&
+    !roles.some((role) => ['owner', 'system_admin', 'branch_manager', 'cashier'].includes(role))
   const { products, categories, loading: catalogLoading, error: catalogError } = useProductCatalog(token)
   const billing = useMemo(() => ratesFromSettings(settings), [settings])
 
@@ -804,9 +812,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
         if (orderNote.trim() && activeOrder) {
           latest = unwrap(await api.tables.orders.setNote(token, orderId, orderNote.trim()))
         }
-        order = unwrap(
-          await api.tables.orders.sendToKitchen(token, orderId, { allowShortage: false, reason: '' }),
-        )
+        order = unwrap(await api.tables.orders.sendToKitchen(token, orderId))
         void latest
       } else {
         order = unwrap(
@@ -921,12 +927,13 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
   const canPrint = Boolean(activeOrder) && permissions.includes('billing.print')
 
   const openCheckout = () => {
-    if (!canPay) return
+    if (isWaiter || !canPay) return
     if (!paymentKeyRef.current) paymentKeyRef.current = `cm-${Date.now()}-${Math.random().toString(36).slice(2)}`
     setCheckoutOpen(true)
   }
 
   const completePayment = async (payload: CheckoutPayload) => {
+    if (isWaiter) throw new Error('Waiters cannot take payments.')
     if (!token || !activeOrder || paying) throw new Error('Unable to start payment.')
     setPaying(true)
     try {
@@ -957,7 +964,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
   }
 
   const printBill = async () => {
-    if (!token || !activeOrder) return
+    if (isWaiter || !token || !activeOrder) return
     try {
       unwrap(await api.tables.printBill(token, activeOrder.id))
       setNotice(`Bill for ${activeOrder.orderNo} is ready to print.`)
@@ -976,7 +983,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
           <span className="cm-brand-mark"><UtensilsCrossed size={20} /></span>
           <div>
             <h1>Menu &amp; Ordering</h1>
-            <p>Take orders by tapping. {cashierName ? `Cashier: ${cashierName}` : ''}</p>
+            <p>Take orders by tapping. {cashierName ? `${isWaiter ? 'Waiter' : 'Cashier'}: ${cashierName}` : ''}</p>
           </div>
         </div>
         <div className="cm-order-types" role="group" aria-label="Order type">
@@ -1012,7 +1019,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
       {notice ? <div className="cm-banner cm-banner-ok" role="status"><CheckCircle2 size={17} />{notice}</div> : null}
       {catalogError ? <div className="cm-banner cm-banner-error" role="alert"><AlertCircle size={17} />{catalogError}</div> : null}
 
-      <div className="cm-grid">
+      <div className={`cm-grid${isWaiter ? ' is-waiter' : ''}`}>
         {/* LEFT: categories */}
         <aside className="cm-panel cm-categories" aria-label="Food categories">
           <h2 className="cm-panel-title">Categories</h2>
@@ -1130,7 +1137,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
         </section>
 
         {/* RIGHT: order and bill */}
-        <aside className="cm-panel cm-order" aria-label="Current order and bill">
+        <aside className={`cm-panel cm-order${isWaiter ? ' is-waiter' : ''}`} aria-label={isWaiter ? 'Current order' : 'Current order and bill'}>
           <div className="cm-order-head">
             <div>
               <h2 className="cm-panel-title">Current Order</h2>
@@ -1257,26 +1264,30 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
             })}
           </div>
 
-          <div className="cm-bill">
-            <div className="cm-bill-row"><span>Subtotal</span><span>{formatLkr(totals.subtotal)}</span></div>
-            <div className="cm-bill-row"><span>Service charge</span><span>{formatLkr(totals.serviceCharge)}</span></div>
-            <div className="cm-bill-row"><span>Government tax</span><span>{formatLkr(totals.governmentTax)}</span></div>
-            <div className="cm-bill-row"><span>Discount / Loyalty</span><span>{totals.loyaltyReward > 0 ? `- ${formatLkr(totals.loyaltyReward)}` : formatLkr(0)}</span></div>
-            <div className="cm-bill-row cm-bill-total"><span>Total payable</span><strong>{formatLkr(totals.payable)}</strong></div>
-          </div>
+          {!isWaiter ? (
+            <>
+              <div className="cm-bill">
+                <div className="cm-bill-row"><span>Subtotal</span><span>{formatLkr(totals.subtotal)}</span></div>
+                <div className="cm-bill-row"><span>Service charge</span><span>{formatLkr(totals.serviceCharge)}</span></div>
+                <div className="cm-bill-row"><span>Government tax</span><span>{formatLkr(totals.governmentTax)}</span></div>
+                <div className="cm-bill-row"><span>Discount / Loyalty</span><span>{totals.loyaltyReward > 0 ? `- ${formatLkr(totals.loyaltyReward)}` : formatLkr(0)}</span></div>
+                <div className="cm-bill-row cm-bill-total"><span>Total payable</span><strong>{formatLkr(totals.payable)}</strong></div>
+              </div>
 
-          <div className="cm-pay-methods" role="group" aria-label="Payment method">
-            {([['cash', 'Cash', CreditCard], ['card', 'Card', CreditCard], ['lanka-qr', 'LankaQR', CreditCard]] as const).map(([key, label, Icon]) => (
-              <button
-                key={key}
-                type="button"
-                className={`cm-pay-chip${paymentMethod === key ? ' is-active' : ''}`}
-                onClick={() => setPaymentMethod(key)}
-              >
-                <Icon size={15} /> {label}
-              </button>
-            ))}
-          </div>
+              <div className="cm-pay-methods" role="group" aria-label="Payment method">
+                {([['cash', 'Cash', CreditCard], ['card', 'Card', CreditCard], ['lanka-qr', 'LankaQR', CreditCard]] as const).map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`cm-pay-chip${paymentMethod === key ? ' is-active' : ''}`}
+                    onClick={() => setPaymentMethod(key)}
+                  >
+                    <Icon size={15} /> {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
 
           <div className="cm-actions">
             <button type="button" className="cm-btn cm-btn-primary cm-send-btn" onClick={() => void sendToKitchen()} disabled={sending || cart.length === 0 || !canTakeOrders}>
@@ -1290,12 +1301,16 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
                 <Trash2 size={16} /> Clear
               </button>
             </div>
-            <button type="button" className="cm-btn cm-btn-pay" onClick={openCheckout} disabled={!canPay || sending || paying}>
-              <CreditCard size={18} /> Proceed to Payment
-            </button>
-            <button type="button" className="cm-btn cm-btn-ghost" onClick={() => void printBill()} disabled={!canPrint || sending || paying}>
-              <Printer size={16} /> Print Bill
-            </button>
+            {!isWaiter ? (
+              <>
+                <button type="button" className="cm-btn cm-btn-pay" onClick={openCheckout} disabled={!canPay || sending || paying}>
+                  <CreditCard size={18} /> Proceed to Payment
+                </button>
+                <button type="button" className="cm-btn cm-btn-ghost" onClick={() => void printBill()} disabled={!canPrint || sending || paying}>
+                  <Printer size={16} /> Print Bill
+                </button>
+              </>
+            ) : null}
           </div>
         </aside>
       </div>
@@ -1438,7 +1453,7 @@ export function CashierMenuPage({ token, settings, cashierName, permissions }: C
         </div>
       ) : null}
 
-      {checkoutOpen && activeOrder ? (
+      {!isWaiter && checkoutOpen && activeOrder ? (
         <CheckoutDialog
           totals={totals}
           method={paymentMethod}
