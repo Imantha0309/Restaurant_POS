@@ -36,6 +36,7 @@ import { STATUS_LABELS } from './utils'
 import { useProductCatalog } from '../pos/hooks/useProductCatalog'
 import './tables.css'
 import './waiter.css'
+import './tables-solid.css'
 
 interface TablesPageProps {
   token: string | null
@@ -591,6 +592,7 @@ export function TablesPage({
 
           {canManage ? (
           <TableDetails
+            token={token}
             table={selectedTable}
             orders={snapshot.orders}
             reservations={snapshot.reservations}
@@ -607,13 +609,25 @@ export function TablesPage({
             onNavigate={onNavigate}
             onEdit={(table) => setModal({ kind: 'table', table })}
             onOpenOrder={openOrder}
-            onAdvanceOrder={(order, status) =>
+            onAdvanceOrder={(order, status) => {
+              if (status === 'cancelled') {
+                setModal({
+                  kind: 'confirm',
+                  title: `Cancel order ${order.orderNo}`,
+                  message: `Cancel ${order.orderNo}? The order is closed and the table stays occupied until you set its status.`,
+                  confirmLabel: 'Cancel order',
+                  action: async () => {
+                    await api.advanceOrder(token!, order.id, status)
+                  },
+                })
+                return
+              }
               requireWrite(
                 'tables.operate',
                 () => api.advanceOrder(token!, order.id, status),
                 `${order.orderNo} updated.`,
               )
-            }
+            }}
             onReopenOrder={(order) =>
               requireWrite(
                 'billing.reopen',

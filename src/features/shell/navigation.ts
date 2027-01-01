@@ -124,16 +124,6 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         implemented: true,
       },
       {
-        key: 'menu',
-        label: 'Menu',
-        path: ROUTE_PATHS.menu,
-        icon: UtensilsCrossed,
-        featureKey: 'menu',
-        permission: 'menu.view',
-        view: 'menu',
-        implemented: true,
-      },
-      {
         key: 'orders',
         label: 'Orders',
         path: ROUTE_PATHS.orders,
@@ -141,6 +131,16 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
         featureKey: 'orders',
         permission: 'orders.view',
         view: 'orders',
+        implemented: true,
+      },
+      {
+        key: 'menu',
+        label: 'Menu & Ordering',
+        path: ROUTE_PATHS.menu,
+        icon: UtensilsCrossed,
+        featureKey: 'menu_management',
+        permission: 'menu.view',
+        view: 'menu',
         implemented: true,
       },
       {

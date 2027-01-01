@@ -280,7 +280,7 @@ export function FloorPlan({
             disabled={!canEdit}
             title={canEdit ? 'Add a table' : 'Sign in to add tables'}
           >
-            <AppIcon name="plus" size={14} /> Table
+            <AppIcon name="plus" size={14} /> Add Table
           </button>
         </div>
       </header>
@@ -368,7 +368,7 @@ export function FloorPlan({
             title="Floor view"
             aria-label="Floor view"
           >
-            <AppIcon name="tables" size={14} />
+            <AppIcon name="tables" size={14} /> Cards
           </button>
           <button
             type="button"
@@ -377,7 +377,7 @@ export function FloorPlan({
             title="List view"
             aria-label="List view"
           >
-            <AppIcon name="list" size={14} />
+            <AppIcon name="list" size={14} /> List
           </button>
         </div>
       </div>
@@ -583,8 +583,14 @@ export function FloorPlan({
                   ? `${table.waiterName}${guests}`
                   : `${SERVICE_STATUS_LABELS[serviceStatus]}${guests}`
               }
-              const topCount = Math.min(table.seats, 4)
-              const botCount = Math.max(0, table.seats - 4)
+              const floorStatus = deriveFloorStatus({
+                tableStatus: table.status,
+                guests: table.guests,
+                occupancyStartedAt: table.occupancyStartedAt,
+                order: order ?? null,
+              })
+              const statusMeta = FLOOR_STATUS_META[floorStatus.key]
+              const guestName = order?.customerName ?? linkedReservation?.customerName ?? null
               return (
                 <button
                   key={table.id}
@@ -598,37 +604,23 @@ export function FloorPlan({
                     .join(' ')}
                   onClick={() => onSelect(table.id)}
                   aria-pressed={selectedId === table.id}
-                  aria-label={`Table ${table.number}, ${STATUS_LABELS[table.status]}, ${table.seats} seats`}
-                  title={`${table.number} · ${STATUS_LABELS[table.status]}${table.waiterName ? ' · ' + table.waiterName : ''}`}
+                  aria-label={`Table ${table.number}, ${statusMeta.label}, ${table.seats} seats`}
+                  title={`${table.number} · ${statusMeta.label}${table.waiterName ? ' · ' + table.waiterName : ''}`}
                 >
-                  <div className="tables-card-chairs tables-card-chairs-top" aria-hidden="true">
-                    {Array.from({ length: topCount }).map((_, i) => (
-                      <span key={i} className="tables-card-chair" />
-                    ))}
-                  </div>
-                  <div className="tables-card-body">
-                    <strong>{table.number}</strong>
-                    <span title={statusLine}>{statusLine}</span>
-                    <ServiceStatusPill status={serviceStatus} compact />
-                  </div>
-                  {botCount > 0 && (
-                    <div className="tables-card-chairs tables-card-chairs-bottom" aria-hidden="true">
-                      {Array.from({ length: botCount }).map((_, i) => (
-                        <span key={i} className="tables-card-chair" />
-                      ))}
-                    </div>
+                  <span className="tables-card-status-label">{STATUS_LABELS[table.status]}</span>
+                  <strong className="tables-card-number">{table.number}</strong>
+                  <span className="tables-card-seats">{table.seats} seats</span>
+                  {guestName ? (
+                    <span className="tables-card-guest" title={guestName}>{guestName}</span>
+                  ) : (
+                    <span className="tables-card-guest is-muted" title={statusLine}>{statusLine}</span>
                   )}
+                  <span className={`tables-card-service is-tone-${statusMeta.tone}`}>
+                    {statusMeta.label}
+                  </span>
                   {timersEnabled && table.occupancyStartedAt ? (
                     <span className="tables-card-timer" title="Seated timer">
                       <AppIcon name="clock" size={9} /> {formatElapsed(table.occupancyStartedAt)}
-                    </span>
-                  ) : null}
-                  {activeOrders.has(table.id) ? (
-                    <span
-                      className="tables-card-order-badge"
-                      title={`Active order ${activeOrders.get(table.id)?.orderNo ?? ''}`}
-                    >
-                      <AppIcon name="activity" size={9} />
                     </span>
                   ) : null}
                 </button>

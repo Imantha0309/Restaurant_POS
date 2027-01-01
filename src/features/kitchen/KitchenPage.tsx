@@ -103,12 +103,13 @@ function TicketCard({
     column === 'new' ? 'start' : column === 'preparing' ? 'ready' : column === 'ready' ? 'served' : null
   const forwardLabel =
     column === 'new'
-      ? 'Start'
+      ? 'Start Preparing'
       : column === 'preparing'
-        ? 'Mark ready'
+        ? 'Mark Ready'
         : ticket.orderType === 'delivery'
-          ? 'Handed over'
+          ? 'Handed Over'
           : 'Served'
+  const itemCount = activeLines.reduce((total, line) => total + line.quantity, 0)
 
   const startPress = (line: KitchenLineRecord) => {
     window.clearTimeout(pressTimer.current)
@@ -128,9 +129,14 @@ function TicketCard({
 
       <div className="kds-card-meta">
         <span className="kds-place">
-          {ticket.tableName ?? ticket.customerName ?? orderTypeLabel(ticket.orderType)}
+          {ticket.tableName
+            ? `Table ${ticket.tableName}`
+            : ticket.customerName ?? orderTypeLabel(ticket.orderType)}
         </span>
         <span className="kds-order-type">{orderTypeLabel(ticket.orderType)}</span>
+        <span className="kds-item-count">
+          {itemCount} {itemCount === 1 ? 'item' : 'items'}
+        </span>
         {hasAllergy(ticket) ? <span className="kds-allergy">ALLERGY</span> : null}
       </div>
 

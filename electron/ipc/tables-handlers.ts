@@ -14,6 +14,7 @@ import {
 } from '../services/reservations-service'
 import {
   addOrderLine,
+  applyOrderCharges,
   advanceOrderStatus,
   cancelOrderLine,
   mergeTables,
@@ -146,6 +147,9 @@ export function registerTablesIpcHandlers(): void {
   ) => handleIpc(() => advanceOrderStatus(token, orderId, status, reason)))
   ipcMain.handle('tableOrders:reopen', (_event, token: unknown, orderId: unknown) =>
     handleIpc(() => reopenOrder(token, orderId)),
+  )
+  ipcMain.handle('tableOrders:applyCharges', (_event, token: unknown, orderId: unknown) =>
+    handleIpc(() => applyOrderCharges(token, orderId)),
   )
   ipcMain.handle(
     'tableOrders:addLine',

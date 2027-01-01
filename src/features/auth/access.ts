@@ -92,7 +92,7 @@ const PROFILES: Record<string, AccessProfile> = {
     roleKey: 'cashier',
     label: 'Cashier',
     landing: 'pos',
-    views: ['pos', 'orders', 'reports', 'sales', 'payments', 'shifts', 'cash'],
+    views: ['pos', 'menu', 'orders', 'reports', 'sales', 'payments', 'shifts', 'cash'],
   },
   accountant: {
     roleKey: 'accountant',

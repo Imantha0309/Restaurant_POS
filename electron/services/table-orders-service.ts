@@ -5,7 +5,11 @@ import { appendShiftCashMovement, findOpenShiftForCashier } from './cash-service
 import { sqliteAdapter } from './database-adapter'
 import { AppError } from './error-handling'
 import { deductKitchenLines, resolveProductId, restoreDeductedLines } from './inventory-deduction-service'
+import { findProductForSale } from './products-service'
+import { computeTotals, ratesFromSettings } from '../shared/billing'
+import { getSettings } from './settings-service'
 import { nextOrderNo as nextDocumentOrderNo } from './numbering'
+import { isPolicyEnabled } from './policy-service'
 import {
   assertBranchAccess,
   getAccessibleBranchIds,
@@ -837,6 +841,35 @@ function assertEditableOrder(order: OrderRow | undefined): OrderRow {
   return active
 }
 
+interface SellingProductRow {
+  id: number
+  name: string
+  price_cents: number
+  is_available: number
+  is_archived: number
+  is_sold_out: number | null
+  price_override_cents: number | null
+  station: string
+}
+
+/** Authoritative price and availability for a menu product selected on an order line. */
+function sellingProductFor(ref: unknown): SellingProductRow | null {
+  if (ref === undefined || ref === null || ref === '') return null
+  const key = typeof ref === 'string' || typeof ref === 'number' ? String(ref).trim() : ''
+  if (!key) return null
+  const select = `SELECT p.id, p.name, p.price_cents, p.is_available, p.is_archived, p.station,
+                         s.is_sold_out, s.price_override_cents
+                    FROM products p
+                    LEFT JOIN branch_product_state s ON s.product_uid = p.uid`
+  const byUid = sqliteAdapter.queryOne<SellingProductRow>(`${select} WHERE p.uid = ?`, [key])
+  if (byUid) return byUid
+  if (/^\d+$/.test(key)) {
+    const byId = sqliteAdapter.queryOne<SellingProductRow>(`${select} WHERE p.id = ?`, [Number(key)])
+    if (byId) return byId
+  }
+  return sqliteAdapter.queryOne<SellingProductRow>(`${select} WHERE p.sku = ?`, [key]) ?? null
+}
+
 function parseLineInput(value: unknown): {
   name: string
   unitPriceCents: number
@@ -846,14 +879,85 @@ function parseLineInput(value: unknown): {
   productId: number | null
 } {
   const input = objectInput(value, 'Order line')
-  const name = text(input.name, 'Item name')
-  const unitPriceCents = centsFromRupees(input.unitPrice, 'Unit price')
+  const productRef = input.productId ?? input.productUid
+  const product = sellingProductFor(productRef)
+  if (productRef !== undefined && productRef !== null && productRef !== '' && !product) {
+    throw new AppError('NOT_FOUND', 'Menu item not found.')
+  }
+  if (product) {
+    if (product.is_archived === 1 || product.is_available !== 1 || product.is_sold_out === 1) {
+      throw new AppError('VALIDATION_ERROR', 'This menu item is not available.')
+    }
+  }
+  const name = product ? product.name : text(input.name, 'Item name')
+  let unitPriceCents = product
+    ? isPolicyEnabled('menu.overridePrices') && product.price_override_cents !== null
+      ? product.price_override_cents
+      : product.price_cents
+    : centsFromRupees(input.unitPrice, 'Unit price')
   const quantity = integer(input.quantity, 'Quantity')
   if (quantity < 1 || quantity > 99) {
     throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
   }
-  const modifier = text(input.modifier, 'Modifier', false) || null
-  const stationRaw = text(input.station, 'Station', false) || 'kitchen'
+  let modifier = text(input.modifier, 'Modifier', false) || null
+  // Sizes and option groups are priced here, from the product catalog, never
+  // from the screen. Unknown choices or extra choices are rejected.
+  if (product) {
+    const sell = findProductForSale(String(product.id))
+    if (sell) {
+      unitPriceCents = sell.priceCents
+      const labels: string[] = []
+      const variantId =
+        input.variantId === undefined || input.variantId === null || input.variantId === ''
+          ? null
+          : integer(input.variantId, 'Size')
+      if (variantId !== null) {
+        const variant = sell.variants.find((item) => item.id === variantId)
+        if (!variant) throw new AppError('NOT_FOUND', `A size of "${name}" is no longer available.`)
+        unitPriceCents += variant.priceDeltaCents
+        labels.push(variant.name)
+      } else if (sell.variants.length > 0) {
+        throw new AppError('VALIDATION_ERROR', `Choose a size for "${name}".`)
+      }
+      const rawChoices = Array.isArray(input.optionChoiceIds) ? input.optionChoiceIds : []
+      const optionChoiceIds = rawChoices.map((raw) => integer(raw, 'Option'))
+      if (new Set(optionChoiceIds).size !== optionChoiceIds.length) {
+        throw new AppError('VALIDATION_ERROR', 'An option was chosen twice.')
+      }
+      const chosen = new Set(optionChoiceIds)
+      for (const group of sell.optionGroups) {
+        const count = group.choices.filter((choice) => chosen.has(choice.id)).length
+        if (count < group.minSelect || count > group.maxSelect) {
+          const needed =
+            group.minSelect === group.maxSelect
+              ? String(group.minSelect)
+              : `${group.minSelect}-${group.maxSelect}`
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `Choose ${needed} for "${group.name}" on "${name}".`,
+          )
+        }
+      }
+      for (const choiceId of optionChoiceIds) {
+        const group = sell.optionGroups.find((item) =>
+          item.choices.some((choice) => choice.id === choiceId),
+        )
+        const choice = group?.choices.find((item) => item.id === choiceId)
+        if (!choice) {
+          throw new AppError('NOT_FOUND', `An option of "${name}" is no longer available.`)
+        }
+        unitPriceCents += choice.priceDeltaCents
+        labels.push(choice.name)
+      }
+      if (unitPriceCents < 0) {
+        throw new AppError('VALIDATION_ERROR', 'The selected options make the price invalid.')
+      }
+      if (labels.length > 0) {
+        modifier = [modifier, ...labels].filter(Boolean).join(', ') || null
+      }
+    }
+  }
+  const stationRaw = text(input.station, 'Station', false) || product?.station || 'kitchen'
   if (!/^[a-z0-9_-]{1,40}$/i.test(stationRaw)) {
     throw new AppError(
       'VALIDATION_ERROR',
@@ -866,7 +970,7 @@ function parseLineInput(value: unknown): {
     quantity,
     modifier,
     station: stationRaw.toLowerCase(),
-    productId: resolveProductId(input.productId ?? input.productUid),
+    productId: product ? product.id : resolveProductId(productRef),
   }
 }
 
@@ -1246,31 +1350,7 @@ export function sendPosOrderToKitchen(token: unknown, inputValue: unknown): Tabl
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new AppError('VALIDATION_ERROR', 'Add items before sending to the kitchen.')
   }
-  const lines = input.lines.map((raw) => {
-    const line = objectInput(raw, 'Kitchen line')
-    const name = text(line.name, 'Item name')
-    const quantity = integer(line.quantity, 'Quantity')
-    if (quantity < 1 || quantity > 99) {
-      throw new AppError('VALIDATION_ERROR', 'Quantity must be between 1 and 99.')
-    }
-    const unitPriceCents = centsFromRupees(line.unitPrice, 'Unit price')
-    const modifier = text(line.modifier, 'Modifier', false) || null
-    const station = (text(line.station, 'Station', false) || 'kitchen').toLowerCase()
-    if (!/^[a-z0-9_-]{1,40}$/.test(station)) {
-      throw new AppError(
-        'VALIDATION_ERROR',
-        'Station must be 1-40 letters, digits, dashes or underscores.',
-      )
-    }
-    return {
-      name,
-      quantity,
-      unitPriceCents,
-      modifier,
-      station,
-      productId: resolveProductId(line.productId ?? line.productUid),
-    }
-  })
+  const lines = input.lines.map((raw) => parseLineInput(raw))
 
   return sqliteAdapter.transaction(() => {
     const orderNo = nextOrderNo()
@@ -1492,6 +1572,34 @@ function tablePaymentFingerprint(
  * drawer ledger; card / LankaQR components never touch the drawer. The order
  * status is untouched so kitchen/service workflows keep running.
  */
+/**
+ * Store the branch's current service charge and tax on an active order using
+ * the shared billing engine, so payment matches the bill summary on screen.
+ */
+export function applyOrderCharges(token: unknown, orderIdValue: unknown): TableOrderRecord {
+  const actor = requireTablesActor(token, 'tables.operate')
+  const orderId = integer(orderIdValue, 'Order id')
+  return sqliteAdapter.transaction(() => {
+    const order = assertEditableOrder(getRawOrder(orderId))
+    if (order.table_id !== null) assertTableOperationAccess(actor, order.table_id)
+    const lines = sqliteAdapter.query<{ unit_price_cents: number; quantity: number }>(
+      'SELECT unit_price_cents, quantity FROM order_lines WHERE order_id = ? AND kitchen_status != ?',
+      [orderId, 'cancelled'],
+    )
+    const totals = computeTotals(
+      lines.map((line) => ({ unitPriceCents: line.unit_price_cents, quantity: line.quantity })),
+      ratesFromSettings(getSettings()),
+    )
+    sqliteAdapter.execute(
+      `UPDATE table_orders
+          SET service_charge_cents = ?, tax_amount_cents = ?, updated_at = datetime('now')
+        WHERE id = ?`,
+      [totals.serviceChargeCents, totals.taxCents, orderId],
+    )
+    return getOrderRecord(orderId)!
+  })
+}
+
 export function recordOrderPayment(
   token: unknown,
   orderIdValue: unknown,

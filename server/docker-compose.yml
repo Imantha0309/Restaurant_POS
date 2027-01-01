@@ -26,6 +26,20 @@
       PORT: 3000
       HOST: 0.0.0.0
       DATABASE_URL: postgres://${POSTGRES_USER:-lankaserve}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:-lankaserve_sync}
+      NOTIFY_PROVIDER: ${NOTIFY_PROVIDER:-disabled}
+      NOTIFY_TEST_MODE: ${NOTIFY_TEST_MODE:-true}
+      NOTIFY_TEST_WHATSAPP_NUMBER: ${NOTIFY_TEST_WHATSAPP_NUMBER:-+94717141515}
+      NOTIFY_OWNER_WHATSAPP: ${NOTIFY_OWNER_WHATSAPP:-+94717141515}
+      NOTIFY_OWNER_EMAIL: ${NOTIFY_OWNER_EMAIL:-}
+      OPENWA_BASE_URL: ${OPENWA_BASE_URL:-http://openwa:2785}
+      OPENWA_API_KEY: ${OPENWA_API_KEY:-}
+      OPENWA_SESSION_ID: ${OPENWA_SESSION_ID:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-}
     command: ["sh", "-c", "node dist/src/migrate.js && node dist/src/index.js"]
     expose:
       - "3000"
@@ -51,6 +65,18 @@
       - ./scripts/backup-cron.sh:/backup-cron.sh:ro
     entrypoint: ["sh", "/backup-cron.sh"]
 
+  # Optional WhatsApp gateway. Internal network only; no host port. Profile: openwa.
+  # Connect only a dedicated test WhatsApp number. Do not use the restaurant number.
+  openwa:
+    image: rmyndharis/openwa:latest
+    profiles: ["openwa"]
+    restart: unless-stopped
+    stop_grace_period: 90s
+    expose:
+      - "2785"
+    volumes:
+      - openwa_data:/app/data
+
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -71,3 +97,4 @@ volumes:
   backups:
   caddy_data:
   caddy_config:
+  openwa_data:

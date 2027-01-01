@@ -507,6 +507,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.invoke('tableOrders:advance', token, orderId, status, reason),
       reopen: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:reopen', token, orderId),
+      applyCharges: (token: string, orderId: number): Promise<IpcResult<TableOrderRecord>> =>
+        ipcRenderer.invoke('tableOrders:applyCharges', token, orderId),
       addLine: (token: string, orderId: number, line: unknown): Promise<IpcResult<TableOrderRecord>> =>
         ipcRenderer.invoke('tableOrders:addLine', token, orderId, line),
       updateLine: (

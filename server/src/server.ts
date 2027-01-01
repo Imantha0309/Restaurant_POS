@@ -4,6 +4,8 @@ import { registerHealthRoutes } from './routes/health.js'
 import { registerAdminRoutes } from './routes/admin.js'
 import { registerSyncRoutes } from './routes/sync.js'
 import { registerAdminStatic } from './static-admin.js'
+import { NotificationService } from './notifications/service.js'
+import { registerNotificationRoutes } from './notifications/routes.js'
 
 export interface BuildServerOptions {
   pool?: DbPool
@@ -20,6 +22,7 @@ export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
   const ownsPool = !options.pool
 
   app.decorate('db', pool)
+  app.decorate('notifications', new NotificationService(pool))
 
   app.addHook('onClose', async () => {
     if (ownsPool) {
@@ -30,6 +33,7 @@ export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
   registerHealthRoutes(app)
   registerAdminRoutes(app)
   registerSyncRoutes(app)
+  registerNotificationRoutes(app)
   registerAdminStatic(app)
 
   return app
@@ -38,5 +42,6 @@ export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
 declare module 'fastify' {
   interface FastifyInstance {
     db: DbPool
+    notifications: NotificationService
   }
 }

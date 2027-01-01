@@ -40,7 +40,7 @@ const SalesPage = lazy(() => import('../sales/SalesPage').then((m) => ({ default
 const PaymentsPage = lazy(() => import('../payments/PaymentsPage').then((m) => ({ default: m.PaymentsPage })))
 const ShiftsPage = lazy(() => import('../shifts/ShiftsPage').then((m) => ({ default: m.ShiftsPage })))
 const CashPage = lazy(() => import('../cash/CashPage').then((m) => ({ default: m.CashPage })))
-const WaiterMenuPage = lazy(() => import('../waiter-menu/WaiterMenuPage').then((m) => ({ default: m.WaiterMenuPage })))
+const CashierMenuPage = lazy(() => import('../cashier-menu/CashierMenuPage').then((m) => ({ default: m.CashierMenuPage })))
 
 /** Screens that need a feature flag and a permission. */
 const GATES: Partial<Record<AppView, { feature: string; permission: string; label: string }>> = {
@@ -60,7 +60,7 @@ const GATES: Partial<Record<AppView, { feature: string; permission: string; labe
   settings: { feature: 'settings', permission: 'settings.view', label: 'Settings' },
   employees: { feature: 'rbac', permission: 'users.view', label: 'Employees' },
   roles: { feature: 'rbac', permission: 'roles.view', label: 'Roles & Permissions' },
-  menu: { feature: 'menu', permission: 'menu.view', label: 'Menu' },
+  menu: { feature: 'menu_management', permission: 'menu.view', label: 'Menu' },
 }
 
 const EMPTY_PERMISSIONS: string[] = []
@@ -302,7 +302,15 @@ export function AppShell({ auth }: { auth: AuthState }) {
     <EmployeesPage token={token} permissions={permissions} />,
   )
   const rolesPage = gated('roles', <RolesPage token={token} permissions={permissions} />)
-  const waiterMenuPage = gated('menu', <WaiterMenuPage token={token} settings={settings} cashierName={identity?.fullName ?? ''} />)
+  const menuOrderingPage = gated(
+    'menu',
+    <CashierMenuPage
+      token={token}
+      settings={settings}
+      cashierName={identity?.fullName ?? ''}
+      permissions={permissions}
+    />,
+  )
   const deliveryOrdersPage =
     effectiveIsEnabled('delivery_platforms') && permissions.includes('delivery_platforms.view')
       ? <DeliveryOrdersPage />
@@ -363,7 +371,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
 
         <main
           key={locationKey}
-          className={`shell-content${resolvedView === 'pos' ? ' is-pos' : ''}${resolvedView === 'tables' ? ' is-tables' : ''}${resolvedView === 'kitchen' ? ' is-kitchen' : ''}${resolvedView === 'products' ? ' is-products' : ''}${resolvedView === 'customers' ? ' is-customers' : ''}${resolvedView === 'inventory' ? ' is-inventory' : ''}${resolvedView === 'reports' ? ' is-reports' : ''}${resolvedView === 'settings' ? ' is-settings' : ''}`}
+          className={`shell-content${resolvedView === 'pos' ? ' is-pos' : ''}${resolvedView === 'tables' ? ' is-tables' : ''}${resolvedView === 'kitchen' ? ' is-kitchen' : ''}${resolvedView === 'menu' ? ' is-cashier-menu' : ''}${resolvedView === 'products' ? ' is-products' : ''}${resolvedView === 'customers' ? ' is-customers' : ''}${resolvedView === 'inventory' ? ' is-inventory' : ''}${resolvedView === 'reports' ? ' is-reports' : ''}${resolvedView === 'settings' ? ' is-settings' : ''}`}
         >
           <div className="shell-page-transition">
             <Suspense fallback={null}>
@@ -387,7 +395,7 @@ export function AppShell({ auth }: { auth: AuthState }) {
                 <Route path="/settings" element={settingsPage} />
                 <Route path="/employees" element={employeesPage} />
                 <Route path="/roles" element={rolesPage} />
-                <Route path="/menu" element={waiterMenuPage} />
+                <Route path="/menu" element={menuOrderingPage} />
                 <Route path="/tables" element={tablesPage} />
                 <Route path="/tables/reservations" element={tablesPage} />
                 <Route path="*" element={<Navigate to="/" replace />} />

@@ -197,11 +197,12 @@ export function ReservationsPanel({
                       {r.tableName ? `T${r.tableName.replace(/\D/g, '') || r.tableName}` : initials(r.customerName)}
                     </span>
                     <span className="tables-res-row-info">
-                      <strong>{r.customerName}</strong>
+                      <strong title={r.customerName}>{r.customerName}</strong>
                       <span>
-                        RES-{r.id} · {r.guests} guest{r.guests !== 1 ? 's' : ''}{r.tableName ? ` · ${r.tableName}` : ''}
+                        {formatTime(r.reservationAt)} · {r.guests} guest{r.guests !== 1 ? 's' : ''} ·{' '}
+                        {r.tableName ? `Table ${r.tableName}` : 'No table'}
                       </span>
-                      {r.customerPhone ? <span>{r.customerPhone}</span> : null}
+                      {isSelected && r.customerPhone ? <span>{r.customerPhone}</span> : null}
                     </span>
                     <span className={`tables-reservation-status is-${status.tone}`}>{status.label}</span>
                   </div>

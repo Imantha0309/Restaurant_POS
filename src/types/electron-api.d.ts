@@ -619,6 +619,7 @@ export interface ElectronApi {
       open(token: string, input: unknown): Promise<IpcResult<TableOrderRecord>>
       advance(token: string, orderId: number, status: string, reason?: string): Promise<IpcResult<TableOrderRecord>>
       reopen(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
+      applyCharges(token: string, orderId: number): Promise<IpcResult<TableOrderRecord>>
       addLine(token: string, orderId: number, line: unknown): Promise<IpcResult<TableOrderRecord>>
       updateLine(token: string, orderId: number, lineId: number, patch: unknown): Promise<IpcResult<TableOrderRecord>>
       removeLine(token: string, orderId: number, lineId: number): Promise<IpcResult<TableOrderRecord>>

@@ -222,6 +222,7 @@ const CASHIER_PERMISSIONS = [
   'app.access', 'dashboard.view', 'pos.access', 'orders.view', 'orders.create', 'customers.view',
   'payments.take', 'discount.apply', 'billing.print', 'reservations.manage', 'reports.view',
   'reports.viewShift', 'shifts.view', 'shifts.manage', 'cash.view', 'cash.manage',
+  'menu.view', 'tables.view', 'tables.operate',
 ]
 
 const ACCOUNTANT_PERMISSIONS = [
@@ -416,6 +417,84 @@ function readTablesSnapshot(): TablesSnapshot {
 
 function writeTablesSnapshot(snapshot: TablesSnapshot): void {
   writeJson(TABLES_MOCK_KEY, snapshot)
+}
+
+interface MockResolvedLine {
+  error?: string
+  name: string
+  unitPrice: number
+  quantity: number
+  modifier: string | null
+  station: string
+  productId: string | null
+}
+
+/** Mirrors the main process: price comes from the menu, options are validated. */
+function mockResolveOrderLine(line: any): MockResolvedLine {
+  const quantity = Math.max(1, Math.floor(Number(line?.quantity) || 1))
+  const station = String(line?.station || 'kitchen').toLowerCase()
+  const ref = line?.productId ?? line?.productUid
+  if (ref === undefined || ref === null || ref === '') {
+    return {
+      name: String(line?.name ?? 'Item'),
+      unitPrice: Number(line?.unitPrice) || 0,
+      quantity,
+      modifier: typeof line?.modifier === 'string' && line.modifier.trim() ? line.modifier.trim() : null,
+      station,
+      productId: null,
+    }
+  }
+  const menu = readMenuState()
+  const product = menu.products.find(
+    (p: any) => p.uid === ref || String(p.id) === String(ref) || p.sku === ref,
+  )
+  if (!product) return { error: 'Menu item not found.', name: '', unitPrice: 0, quantity, modifier: null, station, productId: null }
+  if (!product.isAvailable || product.isSoldOut || product.isArchived) {
+    return { error: 'This menu item is not available.', name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+  }
+  let cents = Math.round((product.effectivePrice ?? product.price) * 100)
+  const labels: string[] = []
+  const variants: any[] = Array.isArray(product.variants) ? product.variants : []
+  const variantId = line?.variantId === undefined || line?.variantId === null || line?.variantId === '' ? null : Number(line.variantId)
+  if (variantId !== null) {
+    const variant = variants.find((v: any) => v.id === variantId)
+    if (!variant) return { error: `A size of "${product.name}" is no longer available.`, name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+    cents += Math.round(Number(variant.priceDelta) * 100)
+    labels.push(variant.name)
+  } else if (variants.length > 0) {
+    return { error: `Choose a size for "${product.name}".`, name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+  }
+  const groups: any[] = Array.isArray(product.optionGroups) ? product.optionGroups : []
+  const choices = Array.isArray(line?.optionChoiceIds) ? line.optionChoiceIds.map((n: any) => Number(n)) : []
+  if (new Set(choices).size !== choices.length) {
+    return { error: 'An option was chosen twice.', name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+  }
+  for (const group of groups) {
+    const count = (group.choices || []).filter((c: any) => choices.includes(Number(c.id))).length
+    const min = Number(group.minSelect) || 0
+    const max = Number(group.maxSelect) || 0
+    if (count < min || count > max) {
+      const needed = min === max ? String(min) : `${min}-${max}`
+      return { error: `Choose ${needed} for "${group.name}" on "${product.name}".`, name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+    }
+  }
+  for (const choiceId of choices) {
+    const group = groups.find((g: any) => (g.choices || []).some((c: any) => Number(c.id) === choiceId))
+    const choice = group?.choices?.find((c: any) => Number(c.id) === choiceId)
+    if (!choice) return { error: `An option of "${product.name}" is no longer available.`, name: product.name, unitPrice: 0, quantity, modifier: null, station, productId: product.uid }
+    cents += Math.round(Number(choice.priceDelta) * 100)
+    labels.push(choice.name)
+  }
+  const note = typeof line?.modifier === 'string' && line.modifier.trim() ? line.modifier.trim() : ''
+  const modifier = [note, ...labels].filter(Boolean).join(', ') || null
+  return {
+    name: product.name,
+    unitPrice: cents / 100,
+    quantity,
+    modifier,
+    station,
+    productId: product.uid,
+  }
 }
 
 const INVENTORY_KEY = 'mock_inventory'
@@ -3162,7 +3241,8 @@ export const browserMock: ElectronApi = {
       async open(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const table:any=snap.tables.find((t:any)=>t.id===input.tableId); const order:any={id, orderNo:'DEMO-' + String(id).padStart(6,'0'), tableId:input.tableId??null, tableName:table?.number??null, customerId:input.customerId??null, customerName:null, reservationId:input.reservationId??null, orderType:'dine_in', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierUserId:1, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:input.note??null, isSplit:false, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:[], payments:[]}; snap.orders.unshift(order); if(table){ table.status='occupied'; table.occupancyStartedAt=table.occupancyStartedAt||new Date().toISOString(); table.lastOrderAt=new Date().toISOString(); if(input.guests) table.guests=input.guests; } touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
       async advance(_token: string, orderId: number, status: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status=status; if(status==='completed'){ o.completedAt=new Date().toISOString(); const t:any=snap.tables.find((x:any)=>x.id===o.tableId); if(t){ t.status='cleaning'; t.guests=0; t.occupancyStartedAt=null; } } touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
       async reopen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.status='new'; o.completedAt=null; const total=(o.lines||[]).reduce((s:number,l:any)=>s+(Number(l.unitPrice)||0)*(Number(l.quantity)||0),0)+(Number(o.serviceCharge)||0)+(Number(o.taxAmount)||0)-(Number(o.discountAmount)||0); const paid=(o.payments||[]).reduce((s:number,p:any)=>s+(Number(p.amount)||0),0); o.paymentStatus=paid<=0?'unpaid':(total>0&&paid>=total?'paid':'partial'); touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
-      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:line.name, unitPrice:line.unitPrice, quantity:line.quantity, modifier:line.modifier??null, imageRef:null, sortOrder:o.lines.length, kitchenStatus:'new', station:line.station??'kitchen', productId:line.productId??null}); writeTablesSnapshot(snap); return ok(o) },
+      async applyCharges(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const subtotal=(o.lines||[]).filter((l:any)=>l.kitchenStatus!=='cancelled').reduce((s:number,l:any)=>s+Math.round((Number(l.unitPrice)||0)*100)*(Number(l.quantity)||0),0); o.serviceCharge=Math.round(subtotal*0.1)/100; o.taxAmount=Math.round(subtotal*0.08)/100; writeTablesSnapshot(snap); return ok(o) },
+      async addLine(_token: string, orderId: number, line: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const resolved=mockResolveOrderLine(line); if(resolved.error) return fail(resolved.error); const allLines=snap.orders.flatMap((x:any)=>x.lines||[]); const id=nextId(allLines.length?allLines:[{id:1000}]); o.lines.push({id, orderId, name:resolved.name, unitPrice:resolved.unitPrice, quantity:resolved.quantity, modifier:resolved.modifier, imageRef:null, sortOrder:o.lines.length, kitchenStatus:'new', station:resolved.station, productId:resolved.productId}); writeTablesSnapshot(snap); return ok(o) },
       async updateLine(_token: string, _orderId: number, lineId: number, patch: any) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const l=(o.lines||[]).find((x:any)=>x.id===lineId); if(l){ if(patch.quantity!=null) l.quantity=patch.quantity; if(patch.unitPrice!=null) l.unitPrice=patch.unitPrice; if(patch.name!=null) l.name=patch.name; writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
       async removeLine(_token: string, _orderId: number, lineId: number) { const snap=readTablesSnapshot(); for(const o of snap.orders as any[]){ const idx=(o.lines||[]).findIndex((x:any)=>x.id===lineId); if(idx>=0){ if(o.lines.length<=1) return fail('An order must keep at least one item.'); o.lines.splice(idx,1); writeTablesSnapshot(snap); return ok(o); } } return fail('Line not found.') },
       async sendToKitchen(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); const unsent=(o.lines||[]).filter((l:any)=>!l.kitchenStatus||l.kitchenStatus==='new'); if(unsent.length===0) return fail('There are no new items to send.'); for(const l of unsent){ l.kitchenStatus='sent'; l.sentAt=new Date().toISOString() } writeTablesSnapshot(snap); return ok(o) },
@@ -3173,7 +3253,7 @@ export const browserMock: ElectronApi = {
       async recordPayment(_token: string, orderId: number, payment: any) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); if(['cancelled','merged','refunded'].includes(o.status)) return fail('Payments cannot be recorded on this order.'); const total=(o.lines||[]).reduce((s:number,l:any)=>s+(Number(l.unitPrice)||0)*(Number(l.quantity)||0),0)+(Number(o.serviceCharge)||0)+(Number(o.taxAmount)||0)-(Number(o.discountAmount)||0); const already=(o.payments||[]).reduce((s:number,p:any)=>s+(Number(p.amount)||0),0); const remaining=total-already; if(total<=0) return fail('This order has no chargeable total.'); if(remaining<=0) return fail('This order is already paid in full.'); const entries:any[]=Array.isArray(payment?.payments)?payment.payments:[{paymentMethod:payment?.paymentMethod,amount:payment?.amount,paymentReference:payment?.paymentReference}]; let sum=0; const normalized=entries.map((e:any)=>{ const amount=e.amount===undefined||e.amount===''||e.amount===null?remaining:Math.round(Number(e.amount)*100); const method=String(e.paymentMethod??''); if(!['cash','card','lanka-qr'].includes(method)) throw new Error('Unsupported payment method.'); if(!Number.isFinite(amount)||amount<=0) throw new Error('Payment amount must be greater than zero.'); sum+=amount; return {paymentMethod:method,amountCents:amount,paymentReference:typeof e.paymentReference==='string'&&e.paymentReference.trim()?e.paymentReference.trim():null}; }); if(entries.length===1&&(payment?.amount===undefined||payment?.amount===null||payment?.amount==='')) normalized[0].amountCents=remaining; sum=normalized.reduce((s:number,e:any)=>s+e.amountCents,0); if(sum>remaining) return fail(`Payment cannot exceed the remaining balance of ${(remaining/100).toFixed(2)}.`); o.payments=o.payments||[]; for(const e of normalized){ o.payments.push({id:Date.now()+o.payments.length,paymentMethod:e.paymentMethod,amount:e.amountCents/100,paymentReference:e.paymentReference,shiftId:null,cashierUserId:1,cashierName:'Demo',createdAt:new Date().toISOString()}); } const paid=(o.payments||[]).reduce((s:number,p:any)=>s+Math.round((Number(p.amount)||0)*100),0); o.paymentStatus=paid>=total?'paid':'partial'; const methods=[...new Set((o.payments||[]).map((p:any)=>p.paymentMethod))]; o.paymentMethod=methods.length===1?methods[0]:'split'; touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
       async requestBill(_token: string, orderId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.id===orderId); if(!o) return fail('Order not found.'); o.billRequestedAt=o.billRequestedAt||new Date().toISOString(); writeTablesSnapshot(snap); return ok(o) },
       async sendToKds() { return ok({ sent: true, ticketId: 1, orderNumber: 'DEMO' }) },
-      async sendFromPos(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const payload=(typeof input==='object'&&input!==null?input:{}) as any; const lines=Array.isArray(payload.lines)?payload.lines:[]; if(lines.length===0) return fail('Add items before sending to the kitchen.'); const order:any={id, orderNo:'KIT-'+String(id).padStart(6,'0'), tableId:null, tableName:null, customerId:null, customerName:null, reservationId:null, orderType:payload.orderType??'takeaway', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierUserId:1, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:payload.note??null, isSplit:false, isKitchenTicket:true, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:lines.map((l:any, i:number)=>({ id:id*1000+i, orderId:id, name:String(l.name??'Item'), unitPrice:Number(l.unitPrice)||0, quantity:Number(l.quantity)||1, modifier:l.modifier??null, imageRef:null, sortOrder:i, kitchenStatus:'sent', sentAt:new Date().toISOString(), station:l.station??'kitchen', productId:l.productId??null})), payments:[]}; snap.orders.unshift(order); touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
+      async sendFromPos(_token: string, input: any) { const snap=readTablesSnapshot(); const id=nextId(snap.orders); const payload=(typeof input==='object'&&input!==null?input:{}) as any; const rawLines=Array.isArray(payload.lines)?payload.lines:[]; if(rawLines.length===0) return fail('Add items before sending to the kitchen.'); const resolvedLines: MockResolvedLine[]=[]; for(const raw of rawLines){ const r=mockResolveOrderLine(raw); if(r.error) return fail(r.error); resolvedLines.push(r) } const order:any={id, orderNo:'KIT-'+String(id).padStart(6,'0'), tableId:null, tableName:null, customerId:null, customerName:null, reservationId:null, orderType:payload.orderType??'takeaway', status:'new', paymentStatus:'unpaid', paymentMethod:null, cashierUserId:1, cashierName:'Demo', discountAmount:0, serviceCharge:0, taxAmount:0, note:payload.note??null, isSplit:false, isKitchenTicket:true, mergedIntoOrderId:null, createdAt:new Date().toISOString(), billPrintedAt:null, completedAt:null, lines:resolvedLines.map((l, i)=>({ id:id*1000+i, orderId:id, name:l.name, unitPrice:l.unitPrice, quantity:l.quantity, modifier:l.modifier, imageRef:null, sortOrder:i, kitchenStatus:'sent', sentAt:new Date().toISOString(), station:l.station, productId:l.productId})), payments:[]}; snap.orders.unshift(order); touchSummary(snap); writeTablesSnapshot(snap); return ok(order) },
     },
     async transfer(_token: string, sourceTableId: number, destinationTableId: number) { const snap=readTablesSnapshot(); const o:any=snap.orders.find((x:any)=>x.tableId===sourceTableId && !['completed','cancelled'].includes(x.status)); if(!o) return fail('No active order.'); const from:any=snap.tables.find((t:any)=>t.id===sourceTableId); const to:any=snap.tables.find((t:any)=>t.id===destinationTableId); if(!to) return fail('Table not found.'); o.tableId=destinationTableId; o.tableName=to.number; if(from){from.status='available'; from.guests=0; from.occupancyStartedAt=null;} to.status='occupied'; to.occupancyStartedAt=to.occupancyStartedAt||new Date().toISOString(); touchSummary(snap); writeTablesSnapshot(snap); return ok(o) },
     async merge(_token: string, primaryTableId: number, _tableIds: number[]) { const snap=readTablesSnapshot(); const order:any=snap.orders.find((o:any)=>o.tableId===primaryTableId && !['completed','cancelled'].includes(o.status)); if(!order) return fail('No active order to merge.'); return ok(order) },

@@ -15,6 +15,14 @@ function itemSummary(order: OrderRecord): string {
   return names.join(', ')
 }
 
+/** Short table time: date and hour:minute when the value is an ISO date. */
+function tableTime(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 export function OrdersTable({ orders, selectedId, onSelect }: OrdersTableProps) {
   return (
     <section className="orders-card orders-table-card">
@@ -66,7 +74,7 @@ export function OrdersTable({ orders, selectedId, onSelect }: OrdersTableProps) 
                         </span>
                         <span>
                           <strong>{order.id}</strong>
-                          <span className="orders-secondary">{order.time}</span>
+                          <span className="orders-secondary">{tableTime(order.time)}</span>
                         </span>
                       </span>
                     </td>
@@ -74,17 +82,17 @@ export function OrdersTable({ orders, selectedId, onSelect }: OrdersTableProps) 
                       <strong>{order.customer}</strong>
                       <span className="orders-secondary">{order.table}</span>
                     </td>
-                    <td>{order.orderType}</td>
+                    <td className="orders-type-cell">{order.orderType}</td>
                     <td>
                       <span className="orders-order-items">
-                        {itemSummary(order)}
+                        <span className="orders-order-items-text">{itemSummary(order)}</span>
                         <span className="orders-secondary">
                           {order.lines.reduce((count, line) => count + line.quantity, 0)} items
                         </span>
                       </span>
                     </td>
                     <td className="orders-amount">{formatLkr(order.totals.payable)}</td>
-                    <td>{order.paymentMethod}</td>
+                    <td className="orders-payment-cell">{order.paymentMethod}</td>
                     <td>
                       <span
                         className={`orders-status-badge is-${statusTone(order.status)} ${statusClass(order.status)}`}

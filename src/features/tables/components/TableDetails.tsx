@@ -25,11 +25,13 @@ import {
   TABLE_STATUSES,
 } from '../utils'
 import { useMinuteTick } from '../hooks/useMinuteTick'
+import { useProductCatalog } from '../../pos/hooks/useProductCatalog'
 import { ServiceStatusPill, StatusPill } from './StatusPill'
 
 type DetailsTab = 'order' | 'details' | 'history'
 
 interface TableDetailsProps {
+  token: string | null
   table: DiningTableRecord | null
   orders: TableOrderRecord[]
   reservations: ReservationRecord[]
@@ -56,7 +58,7 @@ interface TableDetailsProps {
   onSetGuests: (table: DiningTableRecord, guests: number) => void
   onPrintBill: (order: TableOrderRecord) => void
   onSendToKds: (order: TableOrderRecord) => void
-  onAddLine: (order: TableOrderRecord, line: { name: string; unitPrice: number; quantity: number; modifier: string | null }) => void
+  onAddLine: (order: TableOrderRecord, line: { name: string; unitPrice: number; quantity: number; modifier: string | null; productId?: string | null }) => void
   onAddFromCatalog: (order: TableOrderRecord) => void
   onUpdateLineQty: (order: TableOrderRecord, lineId: number, quantity: number) => void
   onRemoveLine: (order: TableOrderRecord, lineId: number) => void
@@ -73,23 +75,32 @@ const TABS: Array<{ key: DetailsTab; label: string }> = [
 
 const NEXT_STATUS: Record<string, { label: string; status: string; icon: AppIconName }[]> = {
   new: [
-    { label: 'Start preparing', status: 'preparing', icon: 'bolt' },
-    { label: 'Mark ready', status: 'ready', icon: 'check' },
+    { label: 'Start Preparing', status: 'preparing', icon: 'bolt' },
+    { label: 'Mark Ready', status: 'ready', icon: 'check' },
     { label: 'Complete', status: 'completed', icon: 'receipt' },
     { label: 'Cancel', status: 'cancelled', icon: 'close' },
   ],
   preparing: [
-    { label: 'Mark ready', status: 'ready', icon: 'check' },
+    { label: 'Mark Ready', status: 'ready', icon: 'check' },
     { label: 'Complete', status: 'completed', icon: 'receipt' },
   ],
   ready: [
-    { label: 'Complete bill', status: 'completed', icon: 'receipt' },
+    { label: 'Complete', status: 'completed', icon: 'receipt' },
     { label: 'Cancel', status: 'cancelled', icon: 'close' },
   ],
 }
 
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  new: 'New order',
+  preparing: 'Preparing in kitchen',
+  ready: 'Ready to serve',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+}
+
 
 export function TableDetails({
+  token,
   table,
   orders,
   reservations,
@@ -139,10 +150,46 @@ export function TableDetails({
   const tableReservation = reservations.find(
     (reservation) => reservation.id === table?.activeReservationId,
   )
-  const [newItemName, setNewItemName] = useState('')
-  const [newItemPrice, setNewItemPrice] = useState('')
+  const [itemQuery, setItemQuery] = useState('')
+  const [itemDropdownOpen, setItemDropdownOpen] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState<{
+    id: string
+    name: string
+    price: number
+    category: string
+  } | null>(null)
   const [newItemQty, setNewItemQty] = useState(1)
   const [noteDraft, setNoteDraft] = useState<string | null>(null)
+  const { menuProducts, loading: menuLoading } = useProductCatalog(token)
+  const menuOptions = useMemo(
+    () =>
+      menuProducts
+        .filter((product) => !product.isArchived)
+        .map((product) => ({
+          id: product.uid,
+          numericId: product.id,
+          name: product.name,
+          price: product.effectivePrice ?? product.price,
+          category: product.categoryLabel || product.categoryKey,
+          code: product.code,
+          available: product.isAvailable && !product.isSoldOut,
+        })),
+    [menuProducts],
+  )
+  const filteredOptions = useMemo(() => {
+    const query = itemQuery.trim().toLowerCase()
+    if (!query) return menuOptions
+    return menuOptions.filter(
+      (option) =>
+        option.name.toLowerCase().includes(query) ||
+        option.category.toLowerCase().includes(query) ||
+        option.code.toLowerCase().includes(query),
+    )
+  }, [menuOptions, itemQuery])
+  const orderProductIds = useMemo(
+    () => new Set((activeOrder?.lines ?? []).map((line) => line.productId).filter(Boolean).map(String)),
+    [activeOrder],
+  )
   const serviceStatus = table ? serviceStatusFor(table, activeOrder) : null
   const sectionWaiterId =
     table !== null
@@ -172,7 +219,7 @@ export function TableDetails({
             {serviceStatus ? <ServiceStatusPill status={serviceStatus} compact /> : null}
           </h2>
           <span>
-            {table.zoneName} · {table.seats} seats
+            {table.zoneName} · {table.guests} / {table.seats} guests
             {table.waiterName ? ` · ${table.waiterName}` : ' · Unassigned waiter'}
           </span>
         </div>
@@ -248,14 +295,13 @@ export function TableDetails({
                 <div className="tables-order-card-head">
                   <div>
                     <strong>{recentOrder.orderNo}</strong>
-                    <span>
+                    <span title={recentOrder.note ?? undefined}>
                       {recentOrder.customerName ?? 'Walk-in guest'} · {formatTime(recentOrder.createdAt)} · {recentOrder.orderType.replace('_', ' ')}
+                      {recentOrder.note ? ` · Note: ${recentOrder.note}` : ''}
                     </span>
-                    {recentOrder.cashierName ? <span>Cashier: {recentOrder.cashierName}</span> : null}
-                    {recentOrder.note ? <span>Note: {recentOrder.note}</span> : null}
                   </div>
                   <span className={`tables-order-status is-${recentOrder.status}`}>
-                    {recentOrder.status}
+                    {ORDER_STATUS_LABELS[recentOrder.status] ?? recentOrder.status}
                   </span>
                 </div>
                 <div className="tables-order-lines">
@@ -315,75 +361,144 @@ export function TableDetails({
                   )}
                 </div>
                 {activeOrder && canOperate ? (
-                  <div className="tables-add-line" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 0.9fr 0.6fr auto auto', gap: 8 }}>
-                      <input
-                        value={newItemName}
-                        onChange={(e) => setNewItemName(e.target.value)}
-                        placeholder="Item name"
-                        aria-label="New item name"
-                      />
-                      <input
-                        value={newItemPrice}
-                        onChange={(e) => setNewItemPrice(e.target.value)}
-                        placeholder="Price"
-                        inputMode="decimal"
-                        aria-label="New item price"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        max={99}
-                        value={newItemQty}
-                        onChange={(e) => setNewItemQty(Number(e.target.value))}
-                        aria-label="New item quantity"
-                      />
-                                            <button
-                        type="button"
-                        className="tables-secondary-button"
-                        disabled={busy}
-                        onClick={() => onAddFromCatalog(recentOrder)}
-                        title="Pick from menu"
-                      >
-                        Menu
-                      </button>
+                  <div className="tables-add-line">
+                    <div className="tables-menu-picker" onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setItemDropdownOpen(false)
+                    }}>
+                      <label className="tables-field">
+                        <span>Item name</span>
+                        <input
+                          value={itemQuery}
+                          onChange={(e) => {
+                            setItemQuery(e.target.value)
+                            setSelectedProduct(null)
+                            setItemDropdownOpen(true)
+                          }}
+                          onFocus={() => setItemDropdownOpen(true)}
+                          onClick={() => setItemDropdownOpen(true)}
+                          placeholder={menuLoading ? 'Loading menu…' : 'Search menu item'}
+                          aria-label="Search menu item"
+                          role="combobox"
+                          aria-expanded={itemDropdownOpen}
+                          aria-autocomplete="list"
+                          autoComplete="off"
+                        />
+                      </label>
+                      {itemDropdownOpen ? (
+                        <div className="tables-menu-options" role="listbox" aria-label="Menu items">
+                          {filteredOptions.length === 0 ? (
+                            <span className="tables-menu-option-empty">
+                              {menuLoading ? 'Loading menu…' : 'No menu items match your search.'}
+                            </span>
+                          ) : (
+                            filteredOptions.map((option) => {
+                              const inOrder =
+                                orderProductIds.has(option.id) || orderProductIds.has(String(option.numericId))
+                              const disabled = !option.available || inOrder
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selectedProduct?.id === option.id}
+                                  className={`tables-menu-option${disabled ? ' is-disabled' : ''}`}
+                                  disabled={disabled}
+                                  onClick={() => {
+                                    setSelectedProduct(option)
+                                    setItemQuery(option.name)
+                                    setItemDropdownOpen(false)
+                                    setNewItemQty(1)
+                                  }}
+                                >
+                                  <span className="tables-menu-option-main">
+                                    <strong>{option.name}</strong>
+                                    <small>{option.category}</small>
+                                  </span>
+                                  <span className="tables-menu-option-side">
+                                    <strong>{formatCurrency(option.price)}</strong>
+                                    <small>{inOrder ? 'In order' : option.available ? 'Available' : 'Unavailable'}</small>
+                                  </span>
+                                </button>
+                              )
+                            })
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="tables-add-line-grid">
+                      <label className="tables-field">
+                        <span>Price (LKR)</span>
+                        <input
+                          value={selectedProduct ? selectedProduct.price.toFixed(2) : ''}
+                          readOnly
+                          placeholder="Auto"
+                          aria-label="Item price"
+                          tabIndex={-1}
+                        />
+                      </label>
+                      <label className="tables-field">
+                        <span>Quantity</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={newItemQty}
+                          onChange={(e) => setNewItemQty(Number(e.target.value))}
+                          aria-label="Item quantity"
+                        />
+                      </label>
                       <button
                         type="button"
-                        className="tables-primary-button"
-                        disabled={busy || newItemName.trim() === '' || newItemPrice.trim() === '' || Number(newItemPrice) < 0}
+                        className="tables-primary-button tables-add-line-submit"
+                        disabled={busy || !selectedProduct}
                         onClick={() => {
+                          if (!selectedProduct) return
                           onAddLine(recentOrder, {
-                            name: newItemName.trim(),
-                            unitPrice: Number(newItemPrice),
+                            name: selectedProduct.name,
+                            unitPrice: selectedProduct.price,
                             quantity: Math.max(1, Math.min(99, Math.floor(newItemQty || 1))),
-                            modifier: null,
+                            modifier: noteDraft?.trim() || null,
+                            productId: selectedProduct.id,
                           })
-                          setNewItemName('')
-                          setNewItemPrice('')
+                          setSelectedProduct(null)
+                          setItemQuery('')
                           setNewItemQty(1)
                         }}
                       >
-                        <AppIcon name="plus" size={13} /> Add item
+                        <AppIcon name="plus" size={13} /> Add Item
                       </button>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-                      <input
-                        value={noteDraft ?? recentOrder.note ?? ''}
-                        onChange={(e) => setNoteDraft(e.target.value)}
-                        placeholder="Order note (optional)"
-                        aria-label="Order note"
-                      />
+                    <div className="tables-add-line-note">
+                      <label className="tables-field">
+                        <span>Order note (optional)</span>
+                        <input
+                          value={noteDraft ?? recentOrder.note ?? ''}
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          placeholder="Order / item note (optional)"
+                          aria-label="Order note"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="tables-secondary-button tables-add-line-full"
+                        disabled={busy}
+                        onClick={() => onAddFromCatalog(recentOrder)}
+                        title="Open the full menu list"
+                      >
+                        Full menu
+                      </button>
                       <button
                         type="button"
                         className="tables-secondary-button"
                         disabled={busy}
                         onClick={() => onSetNote(recentOrder, (noteDraft ?? recentOrder.note ?? '').trim() || null)}
                       >
-                        Save note
+                        Save Note
                       </button>
                     </div>
                   </div>
                 ) : null}
+                <h3 className="tables-section-title">Bill Summary</h3>
                 <div className="tables-order-totals">
                   <div>
                     <span>Subtotal</span>
@@ -422,7 +537,7 @@ export function TableDetails({
                     disabled={!canOperate || busy || recentOrder.lines.length === 0}
                     title={canOperate ? 'Send this order to KDS' : 'Sign in with table service access'}
                   >
-                    <AppIcon name="kitchen" size={13} /> Send to KDS
+                    <AppIcon name="kitchen" size={13} /> Send to Kitchen
                   </button>
                   {activeOrder ? (
                     <button
@@ -454,6 +569,7 @@ export function TableDetails({
                 </div>
               </div>
 
+              <h3 className="tables-section-title">Table Actions</h3>
               <div className="tables-detail-actions">
                 {activeOrder ? (
                   <>
@@ -470,35 +586,42 @@ export function TableDetails({
                         {action.label}
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      className="tables-action-button"
-                      onClick={() => onTransfer(table)}
-                      disabled={!canOperate || busy}
-                      title="Transfer order to another table"
-                    >
-                      <AppIcon name="transfer" size={14} /> Transfer
-                    </button>
-                    <button
-                      type="button"
-                      className="tables-action-button"
-                      onClick={() => onMerge(table)}
-                      disabled={!canManage || busy}
-                      title="Merge with another occupied table"
-                    >
-                      <AppIcon name="merge" size={14} /> Merge
-                    </button>
-                    {!activeOrder.isSplit ? (
-                      <button
-                        type="button"
-                        className="tables-action-button"
-                        onClick={() => onSplit(activeOrder)}
-                        disabled={!canManage || busy}
-                        title="Split this bill"
-                      >
-                        <AppIcon name="split" size={14} /> Split Bill
-                      </button>
-                    ) : null}
+                    <details className="tables-more-actions">
+                      <summary className="tables-action-button">
+                        <AppIcon name="list" size={14} /> More Actions
+                      </summary>
+                      <div className="tables-more-menu">
+                        <button
+                          type="button"
+                          className="tables-action-button"
+                          onClick={() => onTransfer(table)}
+                          disabled={!canOperate || busy}
+                          title="Transfer order to another table"
+                        >
+                          <AppIcon name="transfer" size={14} /> Transfer Table
+                        </button>
+                        <button
+                          type="button"
+                          className="tables-action-button"
+                          onClick={() => onMerge(table)}
+                          disabled={!canManage || busy}
+                          title="Merge with another occupied table"
+                        >
+                          <AppIcon name="merge" size={14} /> Merge Tables
+                        </button>
+                        {!activeOrder.isSplit ? (
+                          <button
+                            type="button"
+                            className="tables-action-button"
+                            onClick={() => onSplit(activeOrder)}
+                            disabled={!canManage || busy}
+                            title="Split this bill"
+                          >
+                            <AppIcon name="split" size={14} /> Split Bill
+                          </button>
+                        ) : null}
+                      </div>
+                    </details>
                   </>
                 ) : (
                   <button
