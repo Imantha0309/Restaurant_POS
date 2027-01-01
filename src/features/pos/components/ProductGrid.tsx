@@ -4,9 +4,10 @@ import { ProductCard } from './ProductCard'
 interface ProductGridProps {
   products: Product[]
   onAdd: (product: Product) => void
+  selectedIds?: ReadonlySet<string>
 }
 
-export function ProductGrid({ products, onAdd }: ProductGridProps) {
+export function ProductGrid({ products, onAdd, selectedIds }: ProductGridProps) {
   if (products.length === 0) {
     return (
       <div className="product-grid is-empty">
@@ -26,6 +27,7 @@ export function ProductGrid({ products, onAdd }: ProductGridProps) {
           product={product}
           onAdd={onAdd}
           isSoldOut={product.isSoldOut === true}
+          isSelected={selectedIds?.has(product.id) === true}
         />
       ))}
     </div>

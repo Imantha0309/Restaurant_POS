@@ -201,6 +201,11 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
     setVoiceOrderOpen(false)
   }
 
+  const selectedProductIds = useMemo(
+    () => new Set(order.lines.map((line) => line.productId)),
+    [order.lines],
+  )
+
   // Stable, so memoised product cards skip re-rendering on cart changes and typing.
   const addProduct = order.addProduct
   const addProductToOrder = useCallback((product: Product) => {
@@ -551,7 +556,7 @@ export function POSPage({ token = null, settings = {}, devices, cashierName = ''
               })}
             </div>
 
-            <ProductGrid products={filteredProducts} onAdd={addProductToOrder} />
+            <ProductGrid products={filteredProducts} onAdd={addProductToOrder} selectedIds={selectedProductIds} />
               <QuickServe items={quickServeItems} onAdd={order.addQuickServe} />
             </main>
           </div>
